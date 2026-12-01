@@ -51,7 +51,7 @@ Deno.test('non-Sports Collection pages show one clean loading stage until normal
     assert((html.match(/data-category-showroom-loading/g) || []).length === 1, `${filename} must have exactly one immediate loading stage`);
     assert(html.includes('<body data-dynamic-category-page>'), `${filename} must replace its static compatibility heading with the normalized Main Collection title and description`);
     assert(html.includes('rel="preconnect" href="https://cdn.jsdelivr.net"') && html.includes('rel="preconnect" href="https://ncbddqxdinvcsoszdsxr.supabase.co"'), `${filename} must start both required network connections early`);
-    assert(html.includes('script.js?v=20261014-showroom-choice-carousel'), `${filename} must load the current shared showroom choice carousel`);
+    assert(html.includes('script.js?v=20261201-consistent-stage'), `${filename} must load the current shared showroom choice carousel`);
   }
   const initializer = between('function initializeCategoryShowroomExperience', 'function getGenericCategoryFallbackStage');
   assert(initializer.indexOf('setupGenericCategoryShowroom()') < initializer.indexOf("[data-category-showroom-loading]"), 'the loader must remain until the normalized showroom is constructed');
@@ -65,7 +65,7 @@ Deno.test('legacy Sports Subcollection cards stay hidden until normalized render
   ]);
   assert(html.includes('class="sport-type-carousel"') && html.includes('data-category-initial-content hidden'), 'Sports compatibility Subcollections must begin hidden');
   assert(css.includes('[data-category-initial-content][hidden]') && css.includes('display: none !important;'), 'the carousel display rule must not expose old compatibility cards before normalized rendering');
-  assert(html.includes('style.css?v=20261014-showroom-choice-carousel'), 'Sports must request the current shared showroom carousel stylesheet');
+  assert(html.includes('style.css?v=20261201-consistent-stage'), 'Sports must request the current shared showroom carousel stylesheet');
   assert(html.includes('<body data-dynamic-category-page>') && html.includes('<h1>Sport Legends</h1>'), 'Sport Legends must initialize its page heading from the normalized Main Collection instead of retaining an old static label');
   assert(css.includes('margin: 28px auto 48px !important;'), 'the Main Collection page must not add a second oversized offset beneath its sticky navigation');
   assert(css.includes('font-family: var(--collection-page-heading-font') && css.includes('color: var(--collection-page-heading-color, #f4d06f)'), 'the Main Collection heading must use the shared MVPLUX heading typography');
@@ -127,8 +127,8 @@ Deno.test('all customer browsing paths use normalized navigation without obsolet
     && detailPage.includes('productMainCollectionHref(product)')
     && !detailPage.includes('javascript:history.back()'),
   'Product pages must return to their normalized Main Collection instead of depending on browser history');
-  assert(indexHtml.includes('script.js?v=20261014-unified-collection-showrooms')
-    && standeeHtml.includes('script.js?v=20261014-unified-collection-showrooms'),
+  assert(indexHtml.includes('script.js?v=20261201-consistent-stage')
+    && standeeHtml.includes('script.js?v=20261201-consistent-stage'),
   'Homepage and standalone Product pages must request the same current navigation controller');
 });
 
