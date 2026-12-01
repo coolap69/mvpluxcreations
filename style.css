@@ -3191,13 +3191,18 @@ footer {
   line-height: 1.35;
 }
 
-.checkout-order-number {
+.checkout-order-number,
+.checkout-zelle-pending {
   padding: 9px 10px;
   border: 1px solid rgba(0,0,0,0.16);
   border-radius: 8px;
   background: rgba(255,255,255,0.34);
   font-size: 13px;
   font-weight: 900;
+}
+
+.checkout-zelle-pending {
+  line-height: 1.4;
 }
 
 .payment-action-row {
@@ -6328,6 +6333,55 @@ button[aria-label="Add to cart"]::before {
   background: rgba(217, 31, 50, 0.18);
 }
 
+.admin-payment-claim {
+  padding: 8px 10px;
+  border: 1px solid rgba(224, 161, 0, 0.75);
+  border-radius: 8px;
+  background: rgba(224, 161, 0, 0.14);
+}
+
+.admin-commerce-card.is-awaiting-payment {
+  border-color: #e0a100;
+  box-shadow: inset 4px 0 0 #e0a100;
+}
+
+.admin-order-move-back {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.admin-order-move-back label {
+  display: grid;
+  gap: 4px;
+  color: #f4d06f;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.admin-order-move-back select,
+.admin-order-move-back-button {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+.admin-order-move-back select {
+  border: 1px solid rgba(244, 208, 111, 0.45);
+  background: #111;
+  color: #f0e7cf;
+}
+
+.admin-order-move-back-button {
+  padding: 8px 12px;
+  border: 1px solid rgba(244, 208, 111, 0.55);
+  background: rgba(244, 208, 111, 0.14);
+  color: #ffe7a3;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
 .admin-commerce-delete {
   justify-self: start;
   margin-top: 5px;
@@ -7196,6 +7250,11 @@ button[aria-label="Add to cart"]::before {
 .admin-commerce-tabs button.active { background: var(--admin-gold); color: #090909; }
 .admin-commerce-section,
 .admin-commerce-queues > section { border-color: var(--admin-border); background: #0d0d0d; }
+.admin-commerce-queues > section.admin-orders-awaiting-payment {
+  border-color: #e0a100;
+  background: #2a2108;
+}
+.admin-commerce-queues > section.admin-orders-awaiting-payment h4 { color: #ffd56a; }
 .admin-commerce-empty,
 .admin-empty-state {
   display: grid;

@@ -2983,6 +2983,46 @@ function orderReferenceNumber(order = {}) {
     || 'your order';
 }
 
+function isZelleOrder(order = {}) {
+  return /zelle/i.test(String(order.payment_method || ''))
+    || /payment method key:\s*zelle/i.test(String(order.notes || ''));
+}
+
+function orderPaymentLabel(order = {}) {
+  const method = String(order.payment_method || '').trim();
+  if (!isZelleOrder(order)) return `<strong>Pay:</strong> ${escapeAdminHtml(method || 'Not chosen')}`;
+  const state = order.payment_confirmed_at ? 'payment confirmed' : 'unverified';
+  return `<strong>Requested method:</strong> ${escapeAdminHtml(method || 'Zelle')} (${state})`;
+}
+
+function orderMoveBackOptions(status) {
+  if (status === 'new') return [{ value: 'awaiting_payment', label: 'Awaiting Payment' }];
+  if (status === 'in_production') {
+    return [
+      { value: 'awaiting_payment', label: 'Awaiting Payment' },
+      { value: 'new', label: 'New Orders' }
+    ];
+  }
+  if (status === 'shipped') return [{ value: 'in_production', label: 'In Production' }];
+  if (status === 'completed') return [{ value: 'shipped', label: 'Shipped' }];
+  return [];
+}
+
+function orderMoveBackMarkup(order, status) {
+  const options = orderMoveBackOptions(status);
+  if (!options.length || !order?.id) return '';
+  return `
+    <div class="admin-order-move-back">
+      <label>Move back
+        <select data-order-move-back-choice>
+          ${options.map((option) => `<option value="${option.value}">${option.label}</option>`).join('')}
+        </select>
+      </label>
+      <button class="admin-order-move-back-button" type="button" data-order-move-back data-id="${escapeAdminHtml(order.id)}">Move Back</button>
+    </div>
+  `;
+}
+
 function rejectedOrderApologyEmail(order = {}) {
   const customerName = String(order.customer_name || 'there').trim();
   const reference = orderReferenceNumber(order);
@@ -3030,18 +3070,22 @@ function orderCardMarkup(order) {
     : status === 'rejected'
     ? { status: 'archived', label: 'Archive Rejected Order' }
     : null;
-  const canReject = ['new', 'in_production'].includes(status);
+  const canReject = ['awaiting_payment', 'new', 'in_production'].includes(status);
   const isInternational = isInternationalOrderAddress(order.shipping_address);
   const apologyEmail = rejectedOrderApologyEmail(order);
+  const paymentClaim = order.payment_submitted_at
+    ? `<p class="admin-payment-claim"><strong>Customer says they paid:</strong> ${escapeAdminHtml(adminDate(order.payment_submitted_at))}. This is not confirmation that the money arrived.</p>`
+    : '';
   return `
-    <article class="admin-commerce-card ${status === 'in_production' ? 'is-production-sent' : ''} ${isTest ? 'is-test-record' : ''}">
+    <article class="admin-commerce-card ${status === 'in_production' ? 'is-production-sent' : ''} ${status === 'awaiting_payment' ? 'is-awaiting-payment' : ''} ${isTest ? 'is-test-record' : ''}">
       <div class="admin-commerce-card-head">
         <strong>${escapeAdminHtml(order.customer_name || 'Customer')}</strong>
         <span>${isTest ? '<b class="test-record-badge">TEST</b> ' : ''}${escapeAdminHtml(status.replace(/_/g, ' '))}</span>
       </div>
       <p>${adminListItems(order.items)}</p>
       <p><strong>Original:</strong> ${adminMoney(order.original_amount ?? order.subtotal)}${order.applied_discount_code ? ` · <strong>Code:</strong> ${escapeAdminHtml(order.applied_discount_code)} · <strong>Discount:</strong> ${adminMoney(order.discount_amount)}` : ''}</p>
-      <p><strong>Total:</strong> ${adminMoney(order.total)} · <strong>Pay:</strong> ${escapeAdminHtml(order.payment_method || 'Not chosen')}</p>
+      <p><strong>Total:</strong> ${adminMoney(order.total)} · ${orderPaymentLabel(order)}</p>
+      ${paymentClaim}
       <p><strong>Email:</strong> ${escapeAdminHtml(order.customer_email || 'Not provided')} · <strong>Phone:</strong> ${escapeAdminHtml(order.customer_phone || 'Not provided')}</p>
       <p><strong>Ship:</strong> ${adminAddressText(order.shipping_address)}</p>
       ${isInternational ? '<p class="admin-order-shipping-warning"><strong>International address:</strong> International checkout is not active yet. Reject and prepare the apology email to offer either a matching eBay listing (price may differ because of marketplace fees) or the manual option: customer-purchased shipping label, $15 handling fee, 3–5 business days of handling, plus carrier delivery time.</p>' : ''}
@@ -3058,7 +3102,9 @@ function orderCardMarkup(order) {
         <p data-custom-order-ai-status aria-live="polite">AI suggestions never approve artwork, save changes, or publish anything.</p>
       </section>` : ''}
       <small>${adminDate(order.created_at)}</small>
+      ${status === 'awaiting_payment' ? `<button class="admin-production-toggle" type="button" data-order-status="new" data-confirm-order-payment="true" data-id="${escapeAdminHtml(order.id)}">Confirm Payment Received</button>` : ''}
       ${nextAction ? `<button class="admin-production-toggle" type="button" data-order-status="${nextAction.status}" data-id="${escapeAdminHtml(order.id)}">${nextAction.label}</button>` : ''}
+      ${orderMoveBackMarkup(order, status)}
       ${canReject ? `<button class="admin-commerce-delete" type="button" data-order-status="rejected" data-id="${escapeAdminHtml(order.id)}" data-apology-email="${escapeAdminHtml(apologyEmail.href)}">${isInternational ? 'Reject & Prepare Apology Email' : 'Reject Order'}</button>` : ''}
       ${status === 'rejected' && order.customer_email ? `<a class="admin-button admin-button-secondary" href="${escapeAdminHtml(apologyEmail.href)}">Open Apology Email Again</a>` : ''}
       ${isTest ? `<button class="admin-commerce-delete" type="button" data-delete-commerce="order" data-id="${escapeAdminHtml(order.id)}">Delete Test Record</button>` : ''}
@@ -3566,6 +3612,12 @@ function handleCommerceAdminClick(event) {
     return;
   }
 
+  const moveBackButton = event.target.closest?.('[data-order-move-back]');
+  if (moveBackButton) {
+    moveOrderBack(moveBackButton);
+    return;
+  }
+
   const confirmPaymentButton = event.target.closest?.('[data-confirm-offer-payment]');
   if (confirmPaymentButton) {
     confirmOfferPayment(confirmPaymentButton);
@@ -3608,6 +3660,7 @@ async function updateOrderStatus(button) {
   const nextStatus = button?.dataset?.orderStatus;
   if (!client || !id) return;
 
+  if (button?.dataset?.confirmOrderPayment === 'true' && !window.confirm('Confirm that this payment was received in your account? The order will move to New Orders and can then start production. A customer saying they paid does not count as money received.')) return;
   if (nextStatus === 'archived' && !window.confirm('Archive this order? The complete order record and history will be preserved.')) return;
   if (nextStatus === 'rejected' && !window.confirm('Reject this order and prepare an apology email? The order and its history will be preserved. Your email app will open after rejection; review the message and press Send yourself. This does not issue a refund automatically.')) return;
 
@@ -3625,10 +3678,51 @@ async function updateOrderStatus(button) {
     return;
   }
 
-  setCommerceStatus(nextStatus === 'rejected'
+  setCommerceStatus(button?.dataset?.confirmOrderPayment === 'true'
+    ? 'Payment confirmed. The order is now in New Orders and can start production.'
+    : nextStatus === 'rejected'
     ? 'Order rejected and preserved in Rejected Orders. The apology was prepared in your email app; review it and press Send. No refund was issued automatically.'
+    : nextStatus === 'awaiting_payment'
+    ? 'Order moved to Awaiting Payment. Start Production stays blocked until payment is confirmed.'
     : `Order moved to ${nextStatus.replace(/_/g, ' ')}.`);
   if (nextStatus === 'rejected' && button.dataset.apologyEmail) window.location.href = button.dataset.apologyEmail;
+  refreshCommerceAdmin();
+  if (adminCustomOrdersLoaded) loadAdminCustomOrderRequests();
+}
+
+async function moveOrderBack(button) {
+  const client = window.getMvpluxSupabaseClient?.();
+  const id = button?.dataset?.id;
+  const choice = button.closest('.admin-commerce-card')?.querySelector('[data-order-move-back-choice]')?.value;
+  const labels = {
+    awaiting_payment: 'Awaiting Payment',
+    new: 'New Orders',
+    in_production: 'In Production',
+    shipped: 'Shipped'
+  };
+  if (!client || !id || !choice) return;
+  const label = labels[choice] || choice;
+  const prompt = choice === 'awaiting_payment'
+    ? 'Move this order back to Awaiting Payment? Start Production stays blocked until you confirm the payment was received.'
+    : choice === 'new'
+    ? 'Move this order back to New Orders? Start Production will be available from that column.'
+    : `Move this order back to ${label}?`;
+  if (!window.confirm(prompt)) return;
+  button.disabled = true;
+  button.textContent = 'Saving...';
+  const { error } = await client.rpc('admin_update_order_status', {
+    p_order_id: id,
+    p_status: choice
+  });
+  if (error) {
+    button.disabled = false;
+    button.textContent = 'Move Back';
+    setCommerceStatus(`Could not move the order back. ${error.message || error}`);
+    return;
+  }
+  setCommerceStatus(choice === 'awaiting_payment'
+    ? 'Order moved back to Awaiting Payment. Start Production stays blocked until payment is confirmed.'
+    : `Order moved back to ${label}.`);
   refreshCommerceAdmin();
   if (adminCustomOrdersLoaded) loadAdminCustomOrderRequests();
 }
@@ -3644,6 +3738,7 @@ async function refreshCommerceAdmin() {
     archived: document.getElementById('adminOffersArchived')
   };
   const orderLists = {
+    awaiting_payment: document.getElementById('adminOrdersAwaitingPayment'),
     new: document.getElementById('adminOrdersNew'),
     in_production: document.getElementById('adminOrdersProduction'),
     shipped: document.getElementById('adminOrdersShipped'),
@@ -3727,7 +3822,7 @@ async function refreshCommerceAdmin() {
       : commerceEmptyMarkup(queue === 'pending' ? 'No new offers right now.' : `No ${queue.replace(/_/g, ' ')} offers right now.`);
   });
 
-  const ordersByQueue = { new: [], in_production: [], shipped: [], completed: [], rejected: [], archived: [] };
+  const ordersByQueue = { awaiting_payment: [], new: [], in_production: [], shipped: [], completed: [], rejected: [], archived: [] };
   (ordersResponse.data || []).forEach((order) => {
     const status = order.status === 'sent_to_production' ? 'in_production' : String(order.status || 'new');
     const queue = Object.prototype.hasOwnProperty.call(ordersByQueue, status) ? status : 'new';
@@ -3736,7 +3831,7 @@ async function refreshCommerceAdmin() {
   Object.entries(orderLists).forEach(([queue, list]) => {
     list.innerHTML = ordersByQueue[queue].length
       ? ordersByQueue[queue].map(orderCardMarkup).join('')
-      : commerceEmptyMarkup(queue === 'new' ? 'No new orders right now.' : `No ${queue.replace(/_/g, ' ')} orders right now.`);
+      : commerceEmptyMarkup(queue === 'awaiting_payment' ? 'No orders are awaiting payment.' : queue === 'new' ? 'No new orders right now.' : `No ${queue.replace(/_/g, ' ')} orders right now.`);
   });
   await hydrateCustomOrderReferences();
   await hydrateCustomOrderMessages();
