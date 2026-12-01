@@ -10098,3 +10098,40 @@ body:has(.top-nav) .auth-page {
     padding: 6px 8px;
   }
 }
+
+/* Stage center line: background artwork, standee, and card text share one horizontal center. */
+.sports-showroom {
+  --showroom-bg-position: center center;
+  --showroom-bg-width: 100%;
+  --showroom-bg-height: 100%;
+}
+
+.category-featured-art {
+  background-position: var(--showroom-bg-position, center center) !important;
+  background-size: var(--showroom-bg-width, 100%) var(--showroom-bg-height, 100%) !important;
+}
+
+.category-background-layer {
+  transform-origin: center center;
+}
+
+.category-hero,
+.category-hero h1,
+.category-hero p,
+.sport-type-card,
+.sport-type-card span,
+.sport-type-card p,
+.category-card h3,
+.category-card p,
+.homepage-collection-card-text,
+.homepage-collection-card-text h3,
+.homepage-collection-card-text p,
+.homepage-collection-card-subtitle {
+  text-align: center !important;
+}
+
+.category-hero p,
+.sport-type-card p {
+  margin-left: auto !important;
+  margin-right: auto !important;
+}

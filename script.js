@@ -4291,9 +4291,13 @@ function applyProductShowroomDesign(stage, product = {}, categoryKey = getCurren
   const design = resolveSharedProductShowroomDesign(product, categoryKey);
   const width = design.backgroundWidthPercent * design.backgroundSizePercent / 100;
   const height = design.backgroundHeightPercent * design.backgroundSizePercent / 100;
+  const backgroundPosition = String(product.stageBackgroundPosition || '').trim() || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
   stage.style.backgroundImage = `url('${design.backgroundImage}')`;
-  stage.style.backgroundPosition = product.stageBackgroundPosition || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
+  stage.style.backgroundPosition = backgroundPosition;
   stage.style.backgroundSize = `${width}% ${height}%`;
+  stage.style.setProperty('--showroom-bg-position', backgroundPosition);
+  stage.style.setProperty('--showroom-bg-width', `${width}%`);
+  stage.style.setProperty('--showroom-bg-height', `${height}%`);
   stage.style.minHeight = `${design.stageHeightPx}px`;
   stage.style.setProperty('--showroom-stage-height', `${design.stageHeightPx}px`);
   stage.style.setProperty('--showroom-image-height', `${design.standeeSizePercent}%`);
