@@ -339,7 +339,12 @@ async function loadMemberAccount() {
     : '<p>No past offers.</p>';
   const regularOrders = orders.filter((order) => !memberCustomOrderItem(order));
   document.getElementById('memberOrdersList').innerHTML = regularOrders.length
-    ? regularOrders.map((order) => `<article class="member-order-card"><strong>${order.is_test ? '<b class="test-record-badge">TEST</b> ' : ''}${memberEscape(order.status || 'new')}</strong><span>${memberMoney(order.total)} · ${memberDate(order.created_at)}</span></article>`).join('')
+    ? regularOrders.map((order) => {
+      const statusLabel = order.status === 'awaiting_payment'
+        ? `Awaiting payment — not confirmed${order.payment_submitted_at ? ' · you reported payment sent' : ''}`
+        : (order.status || 'new');
+      return `<article class="member-order-card"><strong>${order.is_test ? '<b class="test-record-badge">TEST</b> ' : ''}${memberEscape(statusLabel)}</strong><span>${memberMoney(order.total)} · ${memberDate(order.created_at)}</span></article>`;
+    }).join('')
     : '<p>No orders yet.</p>';
   document.getElementById('memberCustomOrdersList').innerHTML = customOrders.length
     ? customOrders.map((order) => memberCustomOrderMarkup(order, messagesByCustomOrder.get(order.id) || [])).join('')

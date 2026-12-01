@@ -256,6 +256,11 @@ function resetCheckoutSubmissionState() {
     successNotice.style.display = 'none';
   }
   if (orderNumberEl) orderNumberEl.textContent = '';
+  const zellePending = document.getElementById('checkoutZellePending');
+  if (zellePending) {
+    zellePending.hidden = true;
+    zellePending.textContent = '';
+  }
 }
 
 function checkoutAcceptedOffer(name, price, isTest = false) {
@@ -499,6 +504,19 @@ function createOrderNumber() {
   return `MVP-${stamp}-${random}`;
 }
 
+function isZellePaymentSelection(key = currentCheckoutPaymentMethod) {
+  const resolved = resolvedCheckoutPaymentMethod(key);
+  return resolved.key === 'zelle' || /zelle/i.test(String(resolved.method?.label || ''));
+}
+
+function zellePaymentInstructions({ orderNumber = '', total = 0, method = null } = {}) {
+  const phone = method?.phone || defaultCheckoutPaymentMethods.zelle.phone;
+  const amount = Number(total);
+  const amountText = Number.isFinite(amount) && amount > 0 ? formatMoney(amount) : 'the checkout total';
+  const reference = orderNumber || 'your order number';
+  return `Payment is pending. MVPLUXCREATIONS has not confirmed that this money arrived. Send exactly ${amountText} with Zelle to ${phone}. Put order number ${reference} in the Zelle memo. Saying you completed payment does not mark this order paid. Production starts only after we confirm the Zelle payment.`;
+}
+
 function getCommerceClient() {
   const client = window.getMvpluxSupabaseClient?.();
   if (!client) {
@@ -706,6 +724,22 @@ async function markPaymentCompleted() {
     closePaymentOption();
     return;
   }
+  if (isZellePaymentSelection() && !checkoutIsTestRecord()) {
+    if (!currentCheckoutOrderId) {
+      showSiteMessage('Submit the order request before reporting a Zelle payment. This does not send money or mark the order paid.', 'info');
+      return;
+    }
+    const client = getCommerceClient();
+    if (!client) return;
+    const { error } = await client.rpc('customer_claim_order_payment', { p_order_id: currentCheckoutOrderId });
+    if (error) {
+      showSiteMessage(`Could not record that you say the Zelle payment was sent. ${error.message || error}`, 'error');
+      return;
+    }
+    showSiteMessage(`We recorded that you say you sent the Zelle payment for ${orderNumber}. This is not confirmation that the money arrived. MVPLUXCREATIONS still has to confirm it before production starts.`, 'success');
+    closePaymentOption();
+    return;
+  }
   showSiteMessage(`Thank you. Payment marked as completed for ${orderNumber}. MVPLUXCREATIONS will confirm it soon.`, 'success');
 }
 
@@ -776,9 +810,17 @@ function openPaymentOption(key = currentCheckoutPaymentMethod) {
       : '<span>You may be redirected to complete payment securely.</span>';
   }
   if (note) {
-    note.textContent = orderNumber
-      ? `Please include order number ${orderNumber} in the payment note${customPaymentTotal > 0 ? ` and send exactly ${formatMoney(customPaymentTotal)}` : ''}. Production begins only after MVPLUXCREATIONS manually verifies the full payment.`
-      : 'Please include your order number in the payment note. Submit the order request first if you do not have one yet.';
+    const zelleInstructions = key === 'zelle' || /zelle/i.test(String(method.label || ''));
+    const checkoutTotalDue = customPaymentTotal > 0
+      ? customPaymentTotal
+      : Number(checkoutReceiptState?.finalAmount || 0);
+    note.textContent = zelleInstructions
+      ? (orderNumber
+        ? zellePaymentInstructions({ orderNumber, total: checkoutTotalDue, method })
+        : 'Submit the order request first. Payment stays pending until MVPLUXCREATIONS confirms the Zelle payment.')
+      : (orderNumber
+        ? `Please include order number ${orderNumber} in the payment note${customPaymentTotal > 0 ? ` and send exactly ${formatMoney(customPaymentTotal)}` : ''}. Production begins only after MVPLUXCREATIONS manually verifies the full payment.`
+        : 'Please include your order number in the payment note. Submit the order request first if you do not have one yet.');
   }
   if (link) {
     link.textContent = method.phone ? `Copy ${method.label} Payment Contact` : `Open ${method.label}`;
@@ -839,6 +881,7 @@ function checkoutModalMarkup() {
           <strong id="checkoutSuccessTitle">Order request sent</strong>
           <span id="checkoutSuccessMessage">Thank you. MVPLUXCREATIONS received your request. Use one of the payment options below and include your order number in the payment note.</span>
           <div id="checkoutOrderNumber" class="checkout-order-number"></div>
+          <div id="checkoutZellePending" class="checkout-zelle-pending" hidden></div>
           <div class="payment-action-row">${paymentActions}</div>
           <button type="button" class="payment-completed-btn" onclick="markPaymentCompleted()">I've Completed Payment</button>
           <button type="button" class="checkout-btn" onclick="closeModals()">Close</button>
@@ -1023,6 +1066,11 @@ function updateCheckoutDisplay() {
       : '';
   }
 
+  const zellePending = document.getElementById('checkoutZellePending');
+  const showZellePending = Boolean(successNotice?.dataset.sent)
+    && !currentCheckoutOfferId
+    && !checkoutIsTestRecord()
+    && isZellePaymentSelection(selectedMethod);
   if (successNotice && !successNotice.dataset.sent) {
     successNotice.style.display = 'none';
   }
@@ -1033,9 +1081,27 @@ function updateCheckoutDisplay() {
         : 'Your accepted offer is ready. Choose a payment method, then report the payment for Admin confirmation.'
       : checkoutIsTestRecord()
         ? 'Test order received. Do not send money; use only the simulated payment controls.'
-        : 'Thank you. MVPLUXCREATIONS received your request. Use one of the payment options below and include your order number in the payment note.';
+        : showZellePending
+          ? 'Your order is saved and payment is still pending. Send the Zelle payment below. Production does not start until MVPLUXCREATIONS confirms the money arrived.'
+          : 'Thank you. MVPLUXCREATIONS received your request. Use one of the payment options below and include your order number in the payment note.';
   }
-  if (successTitle) successTitle.textContent = currentCheckoutOfferId ? 'Offer accepted' : 'Order request sent';
+  if (successTitle) {
+    successTitle.textContent = currentCheckoutOfferId
+      ? 'Offer accepted'
+      : showZellePending
+        ? 'Payment pending'
+        : 'Order request sent';
+  }
+  if (zellePending) {
+    zellePending.hidden = !showZellePending;
+    zellePending.textContent = showZellePending
+      ? zellePaymentInstructions({
+        orderNumber: currentCheckoutOrderNumber,
+        total: finalTotal,
+        method: resolvedCheckoutPaymentMethod(selectedMethod).method
+      })
+      : '';
+  }
 
   if (summary) {
     summary.innerHTML = items.length
@@ -1105,7 +1171,12 @@ async function submitCheckoutRequest(event) {
       finish_extra: Number(item.finishExtra) || 0
     }));
 
-  const commonNotes = [`Order number: ${orderNumber}`, customerNotes ? `Customer notes: ${customerNotes}` : ''].filter(Boolean).join('\n');
+  const manualZelle = !currentCheckoutOfferId && !checkoutIsTestRecord() && isZellePaymentSelection(methodKey);
+  const commonNotes = [
+    `Order number: ${orderNumber}`,
+    manualZelle ? 'Payment method key: zelle' : '',
+    customerNotes ? `Customer notes: ${customerNotes}` : ''
+  ].filter(Boolean).join('\n');
   let data;
   let error;
   if (currentCheckoutOfferId) {
@@ -1160,9 +1231,12 @@ async function submitCheckoutRequest(event) {
     successNotice.style.display = 'grid';
   }
   if (orderNumberEl) {
+    const amountDue = Number(data?.final_amount ?? totals.total);
     orderNumberEl.textContent = checkoutIsTestRecord()
       ? `TEST order number: ${orderNumber}. No real payment should be sent.`
-      : `Order number: ${orderNumber}. Include this in the payment note.`;
+      : manualZelle
+        ? `Order number: ${orderNumber}. Put this exact number in the Zelle memo. Total due: ${formatMoney(amountDue)}.`
+        : `Order number: ${orderNumber}. Include this in the payment note.`;
   }
   form.reset();
   cart = [];

@@ -117,6 +117,48 @@ alter table public.order_requests add column if not exists discount_amount numer
 alter table public.order_requests add column if not exists is_test boolean not null default false;
 alter table public.order_requests add column if not exists updated_at timestamptz not null default now();
 alter table public.order_requests add column if not exists archived_at timestamptz;
+alter table public.order_requests add column if not exists payment_submitted_at timestamptz;
+alter table public.order_requests add column if not exists payment_confirmed_at timestamptz;
+
+-- Existing rows are not rewritten. Awaiting Payment applies only to new manual Zelle inserts
+-- and to orders an admin explicitly moves there. Widen a pre-existing status check if one
+-- would reject the new status, and leave the table unconstrained if live data uses another status.
+do $$
+declare
+  constraint_row record;
+  extra_status text;
+  allowed_sql text := '''new'',''awaiting_payment'',''payment_submitted'',''paid'',''in_production'',''sent_to_production'',''shipped'',''completed'',''rejected'',''archived''';
+begin
+  select status into extra_status
+  from public.order_requests
+  where status not in (
+    'new', 'awaiting_payment', 'payment_submitted', 'paid', 'in_production',
+    'sent_to_production', 'shipped', 'completed', 'rejected', 'archived'
+  )
+  limit 1;
+
+  for constraint_row in
+    select c.conname, pg_get_constraintdef(c.oid) as definition
+    from pg_constraint c
+    where c.conrelid = 'public.order_requests'::regclass
+      and c.contype = 'c'
+      and pg_get_constraintdef(c.oid) ilike '%status%'
+  loop
+    if position(quote_literal('awaiting_payment') in constraint_row.definition) > 0 then
+      continue;
+    end if;
+    if extra_status is not null then
+      raise exception 'Cannot widen order status constraint % because existing status % is outside the known list. Definition: %',
+        constraint_row.conname, extra_status, constraint_row.definition;
+    end if;
+    execute format('alter table public.order_requests drop constraint %I', constraint_row.conname);
+    execute format(
+      'alter table public.order_requests add constraint %I check (status in (%s))',
+      constraint_row.conname,
+      allowed_sql
+    );
+  end loop;
+end $$;
 
 alter table public.order_requests enable row level security;
 
@@ -1121,6 +1163,7 @@ declare
   full_height numeric;
   full_price numeric;
   extra_inch_price numeric;
+  initial_status text := 'new';
 begin
   if coalesce(p_original_amount, 0) < 0 then raise exception 'Original amount cannot be negative.'; end if;
   if jsonb_typeof(coalesce(p_items, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'At least one order item is required.'; end if;
@@ -1174,6 +1217,13 @@ begin
   end if;
   final_amount := greatest(round(coalesce(p_original_amount, 0) - discount, 2), 0);
 
+  if not coalesce(p_is_test, false) and (
+    position('zelle' in lower(coalesce(p_payment_method, ''))) > 0
+    or position('payment method key: zelle' in lower(coalesce(p_notes, ''))) > 0
+  ) then
+    initial_status := 'awaiting_payment';
+  end if;
+
   insert into public.order_requests (
     customer_id, customer_name, customer_email, customer_phone, shipping_address, items,
     payment_method, subtotal, original_amount, customer_fee, applied_discount_code,
@@ -1182,7 +1232,7 @@ begin
     effective_customer_id, nullif(trim(p_customer_name), ''), nullif(trim(p_customer_email), ''),
     nullif(trim(coalesce(p_customer_phone, '')), ''), coalesce(p_shipping_address, '{}'::jsonb), p_items,
     case when p_is_test then 'TEST - no real payment' else p_payment_method end,
-    p_original_amount, p_original_amount, 0, selected.code, discount, final_amount, 'new', p_notes, p_is_test
+    p_original_amount, p_original_amount, 0, selected.code, discount, final_amount, initial_status, p_notes, p_is_test
   ) returning * into new_order;
 
   insert into public.order_events (order_request_id, event_type, actor_user_id, is_test)
@@ -1204,6 +1254,7 @@ begin
     'discount_amount', new_order.discount_amount,
     'original_amount', new_order.original_amount,
     'final_amount', new_order.total,
+    'status', new_order.status,
     'is_test', new_order.is_test
   );
 end;
@@ -1388,12 +1439,12 @@ begin
   insert into public.order_requests (
     source_offer_id, customer_id, customer_name, customer_email, customer_phone,
     shipping_address, items, payment_method, subtotal, original_amount, customer_fee,
-    discount_amount, total, status, notes, is_test
+    discount_amount, total, status, notes, is_test, payment_confirmed_at
   ) values (
     current_offer.id, current_offer.customer_id, current_offer.customer_name, current_offer.customer_email,
     current_offer.payment_customer_phone, coalesce(current_offer.payment_shipping_address, '{}'::jsonb),
     current_offer.payment_items, current_offer.payment_method, accepted_amount, accepted_amount, 0,
-    0, accepted_amount, 'new', current_offer.payment_notes, current_offer.is_test
+    0, accepted_amount, 'new', current_offer.payment_notes, current_offer.is_test, now()
   ) on conflict (source_offer_id) where source_offer_id is not null do nothing
   returning * into related_order;
 
@@ -1415,23 +1466,96 @@ create or replace function public.admin_update_order_status(p_order_id uuid, p_s
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
+  current_order public.order_requests;
   updated public.order_requests;
 begin
   if not public.is_current_user_admin() then raise exception 'Admin access is required.'; end if;
-  if p_status not in ('new', 'in_production', 'shipped', 'completed', 'rejected', 'archived') then raise exception 'Unsupported order status.'; end if;
+  if p_status not in ('new', 'awaiting_payment', 'in_production', 'shipped', 'completed', 'rejected', 'archived') then
+    raise exception 'Unsupported order status.';
+  end if;
+
+  select * into current_order from public.order_requests where id = p_order_id for update;
+  if current_order.id is null then raise exception 'Order not found.'; end if;
+
+  -- Payment confirmation is the only forward path out of Awaiting Payment.
+  -- Moving back (for example in_production -> awaiting_payment or new, or shipped -> in_production)
+  -- stays allowed. Orders already in production, shipped, or completed are not rewritten.
+  if current_order.status = 'awaiting_payment' and p_status in ('in_production', 'shipped', 'completed') then
+    raise exception 'Confirm that payment was received before starting production.';
+  end if;
+
   update public.order_requests
   set status = p_status,
       updated_at = now(),
-      archived_at = case when p_status = 'archived' then now() else archived_at end
+      archived_at = case when p_status = 'archived' then now() else archived_at end,
+      payment_confirmed_at = case
+        when p_status = 'new' and current_order.status = 'awaiting_payment' then now()
+        when p_status = 'awaiting_payment' then null
+        else payment_confirmed_at
+      end
   where id = p_order_id
   returning * into updated;
+
   if updated.id is null then raise exception 'Order not found.'; end if;
   insert into public.order_events (order_request_id, event_type, actor_user_id, is_test)
-  values (updated.id, p_status, auth.uid(), updated.is_test);
+  values (
+    updated.id,
+    case
+      when p_status = 'new' and current_order.status = 'awaiting_payment' then 'payment_confirmed'
+      else p_status
+    end,
+    auth.uid(),
+    updated.is_test
+  );
   return to_jsonb(updated);
+end;
+$$;
+
+create or replace function public.customer_claim_order_payment(p_order_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  current_order public.order_requests;
+begin
+  if p_order_id is null then raise exception 'Order not found.'; end if;
+  select * into current_order from public.order_requests where id = p_order_id for update;
+  if current_order.id is null then raise exception 'Order not found.'; end if;
+  if current_order.customer_id is not null and current_order.customer_id is distinct from auth.uid() then
+    raise exception 'This order cannot be updated.';
+  end if;
+  if current_order.status <> 'awaiting_payment' then
+    raise exception 'This order is not awaiting a payment claim.';
+  end if;
+  if current_order.payment_submitted_at is not null then
+    return jsonb_build_object(
+      'order_id', current_order.id,
+      'status', current_order.status,
+      'payment_submitted_at', current_order.payment_submitted_at,
+      'already_recorded', true
+    );
+  end if;
+
+  update public.order_requests
+  set payment_submitted_at = now(),
+      updated_at = now()
+  where id = p_order_id
+  returning * into current_order;
+
+  insert into public.order_events (order_request_id, event_type, actor_user_id, is_test)
+  values (current_order.id, 'payment_submitted', auth.uid(), current_order.is_test);
+
+  return jsonb_build_object(
+    'order_id', current_order.id,
+    'status', current_order.status,
+    'payment_submitted_at', current_order.payment_submitted_at,
+    'already_recorded', false
+  );
 end;
 $$;
 
@@ -1537,6 +1661,7 @@ revoke all on function public.prepare_offer_payment(uuid, text, text, text, json
 revoke all on function public.submit_offer_payment(uuid) from public;
 revoke all on function public.confirm_offer_payment(uuid) from public;
 revoke all on function public.admin_update_order_status(uuid, text) from public;
+revoke all on function public.customer_claim_order_payment(uuid) from public;
 revoke all on function public.is_us_shipping_address(jsonb) from public;
 revoke all on function public.enforce_us_order_shipping() from public;
 revoke all on function public.enforce_us_offer_payment_shipping() from public;
@@ -1557,6 +1682,7 @@ grant execute on function public.prepare_offer_payment(uuid, text, text, text, j
 grant execute on function public.submit_offer_payment(uuid) to authenticated;
 grant execute on function public.confirm_offer_payment(uuid) to authenticated;
 grant execute on function public.admin_update_order_status(uuid, text) to authenticated;
+grant execute on function public.customer_claim_order_payment(uuid) to anon, authenticated;
 grant execute on function public.list_eligible_discounts() to authenticated;
 grant execute on function public.delete_test_offer(uuid) to authenticated;
 grant execute on function public.delete_all_test_offers() to authenticated;

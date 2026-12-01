@@ -91,7 +91,9 @@
       </div>
       <div class="admin-commerce-section" data-commerce-panel="new-orders">
         <h3>New Orders</h3>
+        <p class="admin-note">Zelle orders stay in Awaiting Payment until you confirm the money arrived. A customer saying they paid does not confirm payment, and Start Production stays unavailable until then.</p>
         <div class="admin-commerce-queues">
+          <section class="admin-orders-awaiting-payment"><h4>Awaiting Payment</h4><div id="adminOrdersAwaitingPayment" class="admin-commerce-list"></div></section>
           <section><h4>New Orders</h4><div id="adminOrdersNew" class="admin-commerce-list"></div></section>
           <section><h4>In Production</h4><div id="adminOrdersProduction" class="admin-commerce-list"></div></section>
           <section><h4>Shipped</h4><div id="adminOrdersShipped" class="admin-commerce-list"></div></section>
@@ -155,6 +157,7 @@
         <label>Status
           <select id="adminCustomOrderStatusFilter">
             <option value="">All statuses</option>
+            <option value="awaiting_payment">Awaiting payment</option>
             <option value="new">New</option>
             <option value="in_production">In production</option>
             <option value="shipped">Shipped</option>

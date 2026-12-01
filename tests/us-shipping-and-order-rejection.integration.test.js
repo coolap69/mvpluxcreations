@@ -44,7 +44,7 @@ assert(adminHtml.includes('id="adminOrdersRejected"') && adminHtml.includes('Rej
 assert(admin.includes('data-order-status="rejected"') && admin.includes('Reject Order'), 'Eligible orders must expose a Reject Order action.');
 assert(admin.includes('isInternationalOrderAddress') && admin.includes('Reject & Prepare Apology Email'), 'International orders must be clearly identified with a specific rejection action.');
 assert(admin.includes('This does not issue a refund') && admin.includes('No refund was issued automatically'), 'Admin must not imply that rejection automatically refunded payment.');
-assert(admin.includes("const canReject = ['new', 'in_production'].includes(status)"), 'Only unshipped active orders should expose the ordinary rejection action.');
+assert(admin.includes("const canReject = ['awaiting_payment', 'new', 'in_production'].includes(status)"), 'Only unshipped active orders should expose the ordinary rejection action.');
 assert(admin.includes('function rejectedOrderApologyEmail')
   && admin.includes('Reject & Prepare Apology Email')
   && admin.includes('Open Apology Email Again'),
