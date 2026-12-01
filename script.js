@@ -152,8 +152,8 @@ function resolvedCheckoutPaymentMethod(key = currentCheckoutPaymentMethod) {
 
 /* ---------------- CART ---------------- */
 function ensureCartShell() {
-  if (!document.querySelector('.cart-button')) {
-    const header = document.querySelector('.top-nav') || document.body;
+  const header = document.querySelector('.top-nav');
+  if (header && !document.querySelector('.cart-button')) {
     header.insertAdjacentHTML('beforeend', `
       <button class="cart-button" onclick="toggleCart()" aria-label="Open cart">
         <span class="cart-icon">🛒</span>
@@ -4276,9 +4276,13 @@ function resolveSharedProductShowroomDesign(product = {}, categoryKey = getCurre
     ...(display.backgroundSizePercent != null ? { backgroundSizePercent: display.backgroundSizePercent } : {}),
     ...(display.backgroundWidthPercent != null ? { backgroundWidthPercent: display.backgroundWidthPercent } : {}),
     ...(display.backgroundHeightPercent != null ? { backgroundHeightPercent: display.backgroundHeightPercent } : {}),
-    ...(String(display.standeeSizePercent ?? product.cutoutHeight ?? '').trim() ? { standeeSizePercent: display.standeeSizePercent ?? product.cutoutHeight } : {}),
-    ...(String(display.standeeLeftPercent ?? product.cutoutLeft ?? '').trim() ? { standeeLeftPercent: display.standeeLeftPercent ?? product.cutoutLeft } : {}),
-    ...(String(display.standeeVerticalPercent ?? product.cutoutBottom ?? '').trim() ? { standeeVerticalPercent: display.standeeVerticalPercent ?? product.cutoutBottom } : {})
+    // Legacy cutoutHeight/cutoutLeft/cutoutBottom belong to the old product-card
+    // sliders. They are a different coordinate system from the shared showroom
+    // and were shifting and resizing the stage image per product. Only an
+    // explicit showroom override moves this shared stage.
+    ...(String(display.standeeSizePercent ?? '').trim() ? { standeeSizePercent: display.standeeSizePercent } : {}),
+    ...(String(display.standeeLeftPercent ?? '').trim() ? { standeeLeftPercent: display.standeeLeftPercent } : {}),
+    ...(String(display.standeeVerticalPercent ?? '').trim() ? { standeeVerticalPercent: display.standeeVerticalPercent } : {})
   });
 }
 
@@ -4287,9 +4291,13 @@ function applyProductShowroomDesign(stage, product = {}, categoryKey = getCurren
   const design = resolveSharedProductShowroomDesign(product, categoryKey);
   const width = design.backgroundWidthPercent * design.backgroundSizePercent / 100;
   const height = design.backgroundHeightPercent * design.backgroundSizePercent / 100;
+  const backgroundPosition = String(product.stageBackgroundPosition || '').trim() || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
   stage.style.backgroundImage = `url('${design.backgroundImage}')`;
-  stage.style.backgroundPosition = product.stageBackgroundPosition || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
+  stage.style.backgroundPosition = backgroundPosition;
   stage.style.backgroundSize = `${width}% ${height}%`;
+  stage.style.setProperty('--showroom-bg-position', backgroundPosition);
+  stage.style.setProperty('--showroom-bg-width', `${width}%`);
+  stage.style.setProperty('--showroom-bg-height', `${height}%`);
   stage.style.minHeight = `${design.stageHeightPx}px`;
   stage.style.setProperty('--showroom-stage-height', `${design.stageHeightPx}px`);
   stage.style.setProperty('--showroom-image-height', `${design.standeeSizePercent}%`);

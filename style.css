@@ -9969,3 +9969,169 @@ button[aria-label="Add to cart"]::before {
   }
 }
 .admin-repository-file-picker{display:grid;gap:8px;margin-top:8px}.admin-repository-file-picker code{display:block;max-width:100%;overflow-wrap:anywhere;color:#f5d66f}.admin-repository-file-browser{position:fixed;inset:0;z-index:10020;background:rgba(0,0,0,.82);padding:clamp(16px,4vw,56px);overflow:auto}.admin-repository-file-window{width:min(980px,100%);max-height:calc(100vh - 64px);margin:auto;overflow:auto;border:1px solid #d6ad2f;border-radius:22px;background:#0b0b0d;color:#fff;padding:22px;box-shadow:0 24px 80px rgba(0,0,0,.7)}.admin-repository-file-header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}.admin-repository-file-header strong{font-size:1.35rem;color:#f5d66f}.admin-repository-file-header p{margin:4px 0 0;color:#ddd}.admin-repository-breadcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:18px 0;padding:10px;border:1px solid rgba(214,173,47,.45);border-radius:12px}.admin-repository-breadcrumbs button{padding:7px 10px}.admin-repository-breadcrumbs button[aria-current="page"]{background:#d6ad2f;color:#080808}.admin-repository-folder-contents section+section{margin-top:20px}.admin-repository-folder-contents h4{margin:0 0 10px;color:#f5d66f}.admin-repository-folder-list,.admin-repository-file-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.admin-repository-folder,.admin-repository-file{display:flex;align-items:center;gap:10px;min-height:52px;text-align:left;overflow-wrap:anywhere}.admin-repository-folder span{font-size:1.35rem}.admin-repository-file em{margin-left:auto;color:#f5d66f;font-style:normal}.admin-repository-file.selected{background:#d6ad2f;color:#080808}.admin-repository-file.selected em{color:#080808}.admin-repository-file-actions{display:flex;justify-content:flex-end;margin-top:22px}@media(max-width:700px){.admin-repository-file-browser{padding:10px}.admin-repository-file-window{max-height:calc(100vh - 20px);padding:15px}.admin-repository-file-header{align-items:stretch;flex-direction:column}.admin-repository-folder-list,.admin-repository-file-list{grid-template-columns:1fr}}
+
+/* Consistent product image stage and shared page chrome.
+   Appended so it can be merged without rewriting the earlier stage rules.
+   Inline admin placement still wins over these defaults. */
+.top-nav {
+  background: #070707;
+}
+
+.top-nav a[aria-current="page"] {
+  color: #f4d06f;
+}
+
+.product-cutout {
+  bottom: var(--category-cutout-bottom, 11%);
+  height: var(--category-cutout-height, 78%);
+  max-width: var(--category-cutout-max-width, 82%);
+  object-position: center center;
+}
+
+.category-sports,
+.category-movies,
+.category-people,
+.category-music,
+.category-videogames,
+.category-religious,
+.category-holiday,
+.category-dinosaurs,
+.category-fan-picks,
+.category-custom-photo,
+.category-party-packs {
+  --category-cutout-x: 50%;
+  --category-cutout-bottom: 11%;
+  --category-cutout-height: 78%;
+  --category-cutout-max-width: 82%;
+}
+
+.fan-card-cutout,
+.fan-gallery-cutout,
+.standee-main-cutout,
+.category-featured-art img,
+.admin-shared-product-showroom-stage img,
+.admin-preview-cutout,
+.sport-type-card-stage > img.product-cutout {
+  object-position: center center;
+}
+
+.fan-gallery-cutout {
+  left: 50%;
+  bottom: 11%;
+  height: 78%;
+  max-width: 82%;
+}
+
+.fan-card-cutout {
+  bottom: var(--wanted-cutout-bottom, 14%) !important;
+  height: var(--wanted-cutout-height, 72%) !important;
+  max-width: var(--wanted-cutout-max-width, 82%) !important;
+  object-position: center center !important;
+}
+
+.wanted-card-1,
+.wanted-card-2,
+.wanted-card-3,
+.wanted-card-4,
+.wanted-card-5 {
+  --wanted-cutout-x: 50%;
+  --wanted-cutout-bottom: 14%;
+  --wanted-cutout-height: 72%;
+  --wanted-cutout-max-width: 82%;
+}
+
+.wanted-card-4 {
+  --wanted-cutout-max-width: 88%;
+}
+
+.category-card img,
+.sport-type-card > img,
+.standee-background-picker img {
+  object-position: center center !important;
+}
+
+.admin-preview-cutout {
+  left: 50%;
+  bottom: 11%;
+  height: 78%;
+  max-width: 88%;
+}
+
+.admin-category-workspace .admin-category-preview-stage > img,
+.admin-category-workspace .admin-featured-categories-preview-stage > img {
+  left: 50%;
+  bottom: 11%;
+  height: 78%;
+  max-width: 82%;
+  object-position: center center;
+}
+
+.showroom-action-row .offer-btn {
+  color: #f8e7aa !important;
+  border-color: rgba(244,208,111,0.56) !important;
+  background: rgba(244,208,111,0.14) !important;
+}
+
+.custom-order-page a {
+  color: #f4d06f;
+  font-weight: 800;
+}
+
+body:has(.top-nav) .auth-home-link {
+  display: none;
+}
+
+body:has(.top-nav) .auth-page {
+  min-height: calc(100vh - 160px);
+}
+
+@media (max-width: 850px) {
+  .top-nav nav {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 2px;
+    white-space: normal;
+  }
+
+  .top-nav a {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+}
+
+/* Stage center line: background artwork, standee, and card text share one horizontal center. */
+.sports-showroom {
+  --showroom-bg-position: center center;
+  --showroom-bg-width: 100%;
+  --showroom-bg-height: 100%;
+}
+
+.category-featured-art {
+  background-position: var(--showroom-bg-position, center center) !important;
+  background-size: var(--showroom-bg-width, 100%) var(--showroom-bg-height, 100%) !important;
+}
+
+.category-background-layer {
+  transform-origin: center center;
+}
+
+.category-hero,
+.category-hero h1,
+.category-hero p,
+.sport-type-card,
+.sport-type-card span,
+.sport-type-card p,
+.category-card h3,
+.category-card p,
+.homepage-collection-card-text,
+.homepage-collection-card-text h3,
+.homepage-collection-card-text p,
+.homepage-collection-card-subtitle {
+  text-align: center !important;
+}
+
+.category-hero p,
+.sport-type-card p {
+  margin-left: auto !important;
+  margin-right: auto !important;
+}

@@ -258,6 +258,10 @@ Deno.test('Product showroom inheritance is Product override then Main Collection
   assert(inherited.backgroundImage === 'images/movies.jpg' && inherited.backgroundWidthPercent === 110 && inherited.backgroundHeightPercent === 145 && inherited.stageHeightPx === 620 && inherited.standeeSizePercent === 92 && inherited.standeeLeftPercent === 48, 'Main Collection shared design must inherit unspecified global values including standee placement');
   const legacyCenteredOffset = runtime.resolveSharedProductShowroomDesign({ displayOverrides: { standeeLeftPercent: -2 } }, 'movie-characters', settings);
   assert(legacyCenteredOffset.standeeLeftPercent === 48, 'legacy negative center offsets must become absolute showroom positions instead of being clamped to the far-left edge');
+  const legacyCardPlacement = runtime.resolveSharedProductShowroomDesign({ cutoutHeight: '44', cutoutLeft: '55', cutoutBottom: '20', categories: ['movie-characters'] }, 'movie-characters', settings);
+  assert(legacyCardPlacement.standeeSizePercent === 92 && legacyCardPlacement.standeeLeftPercent === 48 && legacyCardPlacement.standeeVerticalPercent === 7, 'old product-card sliders must not move or resize the shared showroom');
+  const explicitPlacement = runtime.resolveSharedProductShowroomDesign({ displayOverrides: { standeeSizePercent: 70, standeeLeftPercent: 40, standeeVerticalPercent: 12 } }, 'movie-characters', settings);
+  assert(explicitPlacement.standeeSizePercent === 70 && explicitPlacement.standeeLeftPercent === 40 && explicitPlacement.standeeVerticalPercent === 12, 'an explicit showroom override must still position that product');
   const custom = runtime.resolveSharedProductShowroomDesign({ backgroundImage: 'images/captain-custom.jpg' }, 'movie-characters', settings);
   assert(custom.backgroundImage === 'images/captain-custom.jpg' && custom.backgroundHeightPercent === 145, 'Product-specific background must remain an override without losing shared geometry');
   const style = { setProperty(name, value) { this[name] = value; } };

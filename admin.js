@@ -6767,8 +6767,9 @@ function bindSharedSubcollectionCardDesignController() {
   form.addEventListener('input', changed);
   form.addEventListener('change', changed);
   form.querySelector('[data-center-shared-subcollection-background]')?.addEventListener('click', () => {
-    setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
-    setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+    ['backgroundPositionX', 'backgroundPositionY', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundSizePercent'].forEach((name, index) => {
+      setCategoryDisplayControlValue(form, name, index < 2 ? 50 : 100);
+    });
     changed({ target: form.elements.namedItem('backgroundPositionX') });
   });
   form.querySelector('[data-reset-shared-subcollection-design]')?.addEventListener('click', () => {
@@ -7481,7 +7482,9 @@ function categoryEditMarkup(category) {
               ${categoryDisplayRangeMarkup('standeeRotationDeg', 'Rotate Image', display.standeeRotationDeg || 0, -180, 180, '°')}
             </div>
             <label class="admin-category-image-visibility"><input name="cardImageVisible" type="checkbox" ${category.card?.imageVisible !== false ? 'checked' : ''}> Show image on ${parent ? 'Subcollection card' : 'Homepage Collection Card'}</label>
-            ${parent ? '<div class="admin-panel-actions"><button type="button" data-center-category-image>Center Standee</button><button type="button" data-reset-category-appearance>Reset Standee to Default</button></div>' : '<div class="admin-panel-actions admin-category-section-actions"><button type="button" data-reset-category-appearance>Reset Image Position / Zoom / Rotation</button></div>'}
+            ${parent
+              ? '<div class="admin-panel-actions"><button type="button" data-center-category-image>Center Standee</button><button type="button" data-reset-category-appearance>Reset Standee to Default</button></div>'
+              : '<div class="admin-panel-actions admin-category-section-actions"><button type="button" data-center-category-image>Center Standee</button><button type="button" data-reset-category-appearance>Reset Image Position / Zoom / Rotation</button></div>'}
           ${sectionEnd}
           ${parent ? `${sectionStart('admin-category-background-section', 'Subcollection Background', true)}
             ${categoryVisualImagePicker(category, 'background')}
@@ -8272,21 +8275,31 @@ function setCategoryStandeeCentered(form, { resetSize = false, preview = true } 
   const requestedSize = resetSize
     ? defaultDisplay.standeeSizePercent
     : Number(form?.elements.namedItem('standeeSizePercent')?.value || defaultDisplay.standeeSizePercent);
+  const centeredVertical = window.MVPLUX_CATEGORY_PRESENTATION.centeredStandeeVerticalPercent(requestedSize);
   setCategoryDisplayControlValue(form, 'standeeSizePercent', requestedSize);
   setCategoryDisplayControlValue(form, 'standeeLeftPercent', 0);
-  setCategoryDisplayControlValue(
-    form,
-    'standeeVerticalPercent',
-    window.MVPLUX_CATEGORY_PRESENTATION.centeredStandeeVerticalPercent(requestedSize)
-  );
+  setCategoryDisplayControlValue(form, 'standeeVerticalPercent', centeredVertical);
   if (resetSize) setCategoryDisplayControlValue(form, 'standeeRotationDeg', 0);
+  ['titleLeftPercent', 'titleVerticalPercent', 'descriptionLeftPercent', 'descriptionVerticalPercent'].forEach((name) => {
+    setCategoryDisplayControlValue(form, name, 0);
+  });
+  if (form?.elements.namedItem('titleAlign')) form.elements.namedItem('titleAlign').value = 'center';
+  if (form?.elements.namedItem('descriptionAlign')) form.elements.namedItem('descriptionAlign').value = 'center';
+  if (form?.elements.namedItem('backgroundPositionX')) {
+    setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
+    setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+    setCategoryDisplayControlValue(form, 'backgroundWidthPercent', 100);
+    setCategoryDisplayControlValue(form, 'backgroundHeightPercent', 100);
+    setCategoryDisplayControlValue(form, 'backgroundSizePercent', 100);
+    syncCategoryBackgroundPosition(form);
+  }
   syncCategoryDisplayOutputs(form);
   markCategoryEditorDirty(form);
   if (preview) previewCategoryEdit(form);
   return {
     standeeSizePercent: requestedSize,
     standeeLeftPercent: 0,
-    standeeVerticalPercent: window.MVPLUX_CATEGORY_PRESENTATION.centeredStandeeVerticalPercent(requestedSize)
+    standeeVerticalPercent: centeredVertical
   };
 }
 
@@ -9272,8 +9285,9 @@ function setupCategoryManagerEvents() {
     const centerSharedBackground = event.target.closest('[data-center-shared-collection-background]');
     if (centerSharedBackground) {
       const form = centerSharedBackground.closest('[data-shared-collection-background-form]');
-      setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
-      setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+      ['backgroundPositionX', 'backgroundPositionY', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundSizePercent'].forEach((name, index) => {
+        setCategoryDisplayControlValue(form, name, index < 2 ? 50 : 100);
+      });
       markCategoryEditorDirty(form);
       previewSharedCollectionBackground(form);
     }
@@ -9322,8 +9336,9 @@ function setupCategoryManagerEvents() {
     const centerBackground = event.target.closest('[data-center-category-background]');
     if (centerBackground) {
       const form = centerBackground.closest('[data-category-edit]');
-      setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
-      setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+      ['backgroundPositionX', 'backgroundPositionY', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundSizePercent'].forEach((name, index) => {
+        setCategoryDisplayControlValue(form, name, index < 2 ? 50 : 100);
+      });
       syncCategoryBackgroundPosition(form);
       syncCategoryDisplayOutputs(form);
       markCategoryEditorDirty(form);
@@ -9558,6 +9573,98 @@ async function makeProductsUseSharedShowroomDesign(form) {
   );
 }
 
+function centeredShowroomVerticalPercent(size) {
+  const safeSize = safeCategoryDisplayNumber(size, 88, 30, 140);
+  return safeCategoryDisplayNumber(Math.round((100 - safeSize) / 2), 6, -20, 60);
+}
+
+function centeredCategoryDisplaySettings(category = {}) {
+  const size = safeCategoryDisplayNumber(
+    category.displaySettings?.standeeSizePercent,
+    categoryDefaultStandeeDisplay().standeeSizePercent,
+    CATEGORY_IMAGE_SIZE_MIN,
+    CATEGORY_IMAGE_SIZE_MAX
+  );
+  return {
+    standeeSizePercent: size,
+    standeeLeftPercent: 0,
+    standeeVerticalPercent: window.MVPLUX_CATEGORY_PRESENTATION.centeredStandeeVerticalPercent(size),
+    standeeRotationDeg: 0,
+    backgroundPosition: '50% 50%',
+    backgroundSizePercent: 100,
+    backgroundWidthPercent: 100,
+    backgroundHeightPercent: 100,
+    titleLeftPercent: 0,
+    titleVerticalPercent: 0,
+    titleAlign: 'center',
+    descriptionLeftPercent: 0,
+    descriptionVerticalPercent: 0,
+    descriptionAlign: 'center'
+  };
+}
+
+function categoriesInCenterScope(scope) {
+  const deleted = new Set(readDeletedCategories());
+  return Object.values(readAdminCategories()).filter((category) => (
+    category?.key
+    && !deleted.has(category.key)
+    && (scope === 'default' || category.key === scope || category.parentKey === scope)
+  ));
+}
+
+async function centerSharedShowroomStandee(form) {
+  const scope = String(form.elements.namedItem('scope')?.value || 'default');
+  const products = productsInSharedShowroomScope(scope);
+  const categories = categoriesInCenterScope(scope);
+  const scopeName = scope === 'default'
+    ? 'every Product and every Collection card'
+    : `${readAdminCategories()[scope]?.title || scope} Products and cards`;
+  if (!window.confirm(`Center the standee, title, and background for ${scopeName}, then save live?\n\nThey will share one center line. Product photos, prices, heights, assignments, and visibility stay unchanged.`)) return false;
+  const status = form.querySelector('[data-shared-product-showroom-status]');
+  const size = Number(form.elements.namedItem('standeeSizePercent')?.value || 88);
+  setCategoryDisplayControlValue(form, 'standeeLeftPercent', 50);
+  setCategoryDisplayControlValue(form, 'standeeVerticalPercent', centeredShowroomVerticalPercent(size));
+  ['backgroundPositionX', 'backgroundPositionY', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundSizePercent'].forEach((name, index) => {
+    setCategoryDisplayControlValue(form, name, index < 2 ? 50 : 100);
+  });
+  previewSharedProductShowroom(form);
+  form.dataset.editorDirty = 'true';
+  if (status) status.textContent = 'SAVING LIVE… centering the shared stage.';
+  if (!await saveSharedProductShowroomDesign(form)) return false;
+  if (products.length) {
+    const patches = Object.fromEntries(products.map((product) => [product.slug, sharedProductShowroomInheritancePatch(product)]));
+    const bases = Object.fromEntries(products.map((product) => [product.slug, product]));
+    if (status) status.textContent = `SAVING LIVE… clearing custom placement on ${products.length} Products.`;
+    if (!await saveAdminProductFieldPatches(patches, bases)) {
+      if (status) status.textContent = 'SAVE FAILED — custom Product placement was not cleared.';
+      return false;
+    }
+  }
+  const updatedAt = new Date().toISOString();
+  const operations = categories.map((category) => ({
+    type: 'record',
+    collectionKey: 'categories',
+    entryKey: category.key,
+    baseRecord: category,
+    patch: {
+      displaySettings: { ...(category.displaySettings || {}), ...centeredCategoryDisplaySettings(category) },
+      updatedAt,
+      draftStatus: 'ready',
+      approvalStatus: 'draft'
+    }
+  }));
+  if (operations.length && !(await saveAdminCollectionOperations(operations)).ok) {
+    if (status) status.textContent = `SAVE FAILED — ${adminLastSaveError || 'Collection cards were not centered.'}`;
+    return false;
+  }
+  return saveLiveChangeIds(
+    ['productShowrooms:all', ...products.map((product) => `product:${product.slug}`), ...categories.map((category) => `category:${category.key}`)],
+    'Center standees, titles, and backgrounds',
+    status,
+    { workingStateCurrent: true }
+  );
+}
+
 function renderSharedProductShowroomController() {
   const mount = document.getElementById('sharedProductShowroomController');
   if (!mount || !['loading', 'loaded'].includes(adminAreaLoadState.get('products')?.status)) return;
@@ -9586,7 +9693,7 @@ function renderSharedProductShowroomController() {
         <div class="admin-panel-actions"><button type="button" data-center-product-showroom-standee>Center Standee</button></div>
         <div class="admin-panel-actions"><button type="submit">Save Draft</button><button class="admin-button admin-button-primary" type="button" data-save-live-product-showroom>Save Live</button></div>
         <button class="admin-button admin-button-primary" type="button" data-make-products-use-shared-showroom>Apply Shared Design to ${affectedCount} Products — Save Live</button>
-        <p class="admin-status" data-shared-product-showroom-status>Products already using the shared default follow this design automatically. Individual Product backgrounds remain custom overrides unless you deliberately use the button above. Other saved Product changes remain available through Save All Live Changes.</p>
+        <p class="admin-status" data-shared-product-showroom-status>Center Standee lines up the standee, its title, and its background on one center line for every Product in the selected scope and the matching Homepage Collection Cards, then saves live. Center Background only recenters this shared background until you save it. Other saved Product changes remain available through Save All Live Changes.</p>
       </div>
     </div>
   </form>`;
@@ -9609,18 +9716,15 @@ function renderSharedProductShowroomController() {
   form.querySelector('[data-save-live-product-showroom]')?.addEventListener('click', () => saveSharedProductShowroomDesign(form, { live: true }));
   form.querySelector('[data-make-products-use-shared-showroom]')?.addEventListener('click', () => makeProductsUseSharedShowroomDesign(form));
   form.querySelector('[data-center-product-showroom]')?.addEventListener('click', () => {
-    setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
-    setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+    ['backgroundPositionX', 'backgroundPositionY', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundSizePercent'].forEach((name, index) => {
+      setCategoryDisplayControlValue(form, name, index < 2 ? 50 : 100);
+    });
     previewSharedProductShowroom(form);
     form.dataset.editorDirty = 'true';
-    form.querySelector('[data-shared-product-showroom-status]').textContent = 'UNSAVED CHANGES';
+    form.querySelector('[data-shared-product-showroom-status]').textContent = 'UNSAVED CHANGES — background is centered. Save Live, or use Center Standee to center every Product and Collection and save live.';
   });
   form.querySelector('[data-center-product-showroom-standee]')?.addEventListener('click', () => {
-    setCategoryDisplayControlValue(form, 'standeeLeftPercent', 50);
-    setCategoryDisplayControlValue(form, 'standeeVerticalPercent', 5);
-    previewSharedProductShowroom(form);
-    form.dataset.editorDirty = 'true';
-    form.querySelector('[data-shared-product-showroom-status]').textContent = 'UNSAVED CHANGES';
+    centerSharedShowroomStandee(form);
   });
   form.querySelector('[data-reset-product-showroom]')?.addEventListener('click', () => {
     const defaults = productShowroomDesignDefaults();
@@ -9967,8 +10071,14 @@ function renderAdminProducts() {
         if (action === 'smaller') updateFieldValue(form, 'cutoutHeight', clamp(values.cutoutHeight - 3, 30, 100));
         if (action === 'larger') updateFieldValue(form, 'cutoutHeight', clamp(values.cutoutHeight + 3, 30, 100));
         if (action === 'center') {
+          const bottom = Math.max(0, Math.min(60, Math.round((100 - values.cutoutHeight) / 2)));
           updateFieldValue(form, 'cutoutLeft', 50);
-          updateFieldValue(form, 'cutoutBottom', 21);
+          updateFieldValue(form, 'cutoutBottom', bottom);
+          const backgroundPosition = form.elements.namedItem('stageBackgroundPosition');
+          if (backgroundPosition) {
+            backgroundPosition.value = 'center center';
+            backgroundPosition.dispatchEvent(new Event('input', { bubbles: true }));
+          }
         }
         syncPreviewFromFields(form);
       });
