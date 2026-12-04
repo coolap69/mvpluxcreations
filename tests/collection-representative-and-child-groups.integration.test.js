@@ -200,6 +200,81 @@ Deno.test('a Subcollection card representative drives the showroom while strict 
     && genericShowroom.includes('cards.unshift(representativeCard)'), 'a representative may drive the selected showroom without being incorrectly inserted into the strict More Subcollection row');
 });
 
+Deno.test('an open Subcollection features the unique in-group product that owns its card image', () => {
+  const helperSource = sourceRange(storefrontSource, 'function categoryProductImageReferences', '\n\nfunction categoryDestinationWithRepresentative');
+  const groupSource = sourceRange(storefrontSource, 'function productsForCategoryGroup', '\n\nfunction representativeProductForCategoryGroup');
+  const representativeSource = sourceRange(storefrontSource, 'function representativeProductForCategoryGroup', '\n\nfunction orderedCategoryProducts');
+  const renderer = sourceRange(storefrontSource, 'function renderManagedCategoryPageProducts', '\n\nfunction renderGenericCategoryOptions');
+  const selectionStart = renderer.indexOf('const matchedGroupRepresentative = groupState.activeChild');
+  const selectionEnd = renderer.indexOf('const displayedProducts', selectionStart);
+  assert(selectionStart >= 0 && selectionEnd > selectionStart, 'group featured-product selection must stay in the shared renderer');
+  assert(renderer.includes("category === 'sports'") && renderer.includes('selectSportsStandee(currentSlug'), 'Sports Subcollections must use the same featured slug as every other group view');
+  assert(renderer.includes('selectedSlug: currentSlug') && renderer.includes('preferredImage: groupRepresentativeImage'), 'non-Sports Subcollections must use the same featured slug and card image');
+  let catalog = [];
+  let cardImage = '';
+  const selectFeaturedSlug = new Function(
+    'sanitizeProductImageChoices',
+    'getManagedProductCatalog',
+    'getEffectiveCategoryPresentation',
+    `${helperSource}\n${groupSource}\n${representativeSource}\nreturn (groupState, category, showroomProducts, requestedSlug, currentBuilderSlug) => {\n${renderer.slice(selectionStart, selectionEnd)}\nreturn currentSlug;\n};`
+  )(
+    (choices) => Array.isArray(choices) ? choices : [],
+    () => catalog,
+    () => ({ image: cardImage })
+  );
+  const buddy = {
+    slug: 'buddy-the-elf-standee',
+    title: 'Buddy the Elf Standee',
+    categories: ['holiday', 'christmas-and-winter-holidays'],
+    cutoutImage: 'images/Holidays/Christmas/Elf/Buddytheelfnobackground.png'
+  };
+  const dolly = {
+    slug: 'dolly-parton-christmas-standee',
+    title: 'Dolly Parton Christmas Standee',
+    categories: ['holiday', 'christmas-and-winter-holidays'],
+    cutoutImage: 'images/Holidays/Christmas/DollyP/dpartonchristmas.png',
+    imageChoices: []
+  };
+  const jordan = {
+    slug: 'michael-jordan',
+    title: 'Michael Jordan',
+    categories: ['sports', 'basketball'],
+    cutoutImage: 'images/Sport Legends/Basketball/MJordan/Jordan.png'
+  };
+  const kobe = {
+    slug: 'kobe-bryant',
+    title: 'Kobe Bryant',
+    categories: ['sports'],
+    cutoutImage: 'images/Sport Legends/Basketball/Kobe/KobeBackDunk/KBdunknobackground.png'
+  };
+  const christmasGroup = { activeChild: { key: 'christmas-and-winter-holidays', card: {} } };
+  const orderedChristmas = [buddy, dolly];
+  catalog = [buddy, dolly, kobe];
+  cardImage = 'images/Holidays/Christmas/DollyP/dpartonchristmasblackbackground.png';
+  assert(selectFeaturedSlug(christmasGroup, 'holiday', orderedChristmas, '', '') === 'buddy-the-elf-standee', 'a card image that is only in the same folder, and not attached to a product, must keep the sort-order fallback');
+  dolly.imageChoices = [{ image: cardImage }];
+  assert(selectFeaturedSlug(christmasGroup, 'holiday', orderedChristmas, '', '') === 'dolly-parton-christmas-standee', 'a uniquely attached card image must feature that product even when another product sorts first');
+  cardImage = 'images/reorganized/DollyP/dpartonchristmas.png';
+  dolly.imageChoices = [];
+  assert(selectFeaturedSlug(christmasGroup, 'holiday', orderedChristmas, '', '') === 'dolly-parton-christmas-standee', 'the same unique filename must still feature that product after its folder changes');
+  dolly.imageChoices = [{ image: 'images/Holidays/Christmas/DollyP/dpartonchristmasblackbackground.png' }];
+  cardImage = dolly.imageChoices[0].image;
+  assert(selectFeaturedSlug(christmasGroup, 'holiday', orderedChristmas, 'buddy-the-elf-standee', '') === 'buddy-the-elf-standee', 'an explicit in-group product selection must still win over the card image');
+  catalog = [jordan, kobe];
+  cardImage = kobe.cutoutImage;
+  assert(selectFeaturedSlug({ activeChild: { key: 'basketball', card: {} } }, 'sports', [jordan], '', '') === 'michael-jordan', 'a card image owned only by a product outside the open group must not replace that group\'s first product');
+  const sharedImage = 'images/shared-standee.png';
+  const twinA = { slug: 'twin-a', title: 'Twin A', categories: ['holiday', 'christmas-and-winter-holidays'], cutoutImage: sharedImage };
+  const twinB = { slug: 'twin-b', title: 'Twin B', categories: ['holiday', 'christmas-and-winter-holidays'], cutoutImage: sharedImage };
+  catalog = [twinA, twinB];
+  cardImage = sharedImage;
+  assert(selectFeaturedSlug(christmasGroup, 'holiday', [twinA, twinB], '', '') === 'twin-a', 'a card image shared by more than one group product must keep the sort-order fallback');
+  cardImage = dolly.cutoutImage;
+  catalog = [buddy, dolly];
+  assert(selectFeaturedSlug({ activeChild: null }, 'holiday', orderedChristmas, '', 'buddy-the-elf-standee') === 'buddy-the-elf-standee', 'a main collection with no open Subcollection must keep its existing builder selection');
+  assert(selectFeaturedSlug({ activeChild: null }, 'holiday', orderedChristmas, 'dolly-parton-christmas-standee', 'buddy-the-elf-standee') === 'dolly-parton-christmas-standee', 'a main collection must still honor its requested product before the old default');
+});
+
 Deno.test('More and Explore Product cards update the existing Collection showroom instead of leaving the page', () => {
   const navigation = sourceRange(storefrontSource, 'function bindCategoryGroupNavigation', '\n\nfunction renderManagedCategoryPageProducts');
   const renderer = sourceRange(storefrontSource, 'function renderManagedCategoryPageProducts', '\n\nfunction renderGenericCategoryOptions');
