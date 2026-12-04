@@ -4995,6 +4995,35 @@ body .auth-card .password-field input {
   cursor: pointer !important;
 }
 
+@media (max-width: 768px) {
+  .category-grid {
+    display: grid !important;
+    grid-auto-flow: column !important;
+    grid-template-columns: none !important;
+    grid-auto-columns: min(82%, 290px) !important;
+    gap: 14px !important;
+    align-items: stretch !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    overscroll-behavior-inline: contain !important;
+    scroll-snap-type: inline mandatory !important;
+    scroll-padding-inline: 9%;
+    padding: 2px 9% 12px !important;
+    scrollbar-color: #f4d06f rgba(255,255,255,0.12) !important;
+  }
+
+  .category-grid .category-card {
+    scroll-snap-align: center !important;
+    min-width: 0 !important;
+  }
+
+  .category-grid .category-card img {
+    width: 100% !important;
+    height: 300px !important;
+    object-fit: contain !important;
+  }
+}
+
 .category-card h3 {
   margin: 0 !important;
   color: #fff !important;
