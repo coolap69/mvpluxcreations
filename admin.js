@@ -10123,7 +10123,7 @@ function setupPriceRules() {
 }
 
 const ADMIN_DEFAULT_PAYMENT_METHODS = {
-  zelle: { label: 'Zelle', buttonLabel: 'Zelle Instructions', note: 'Preferred - No Processing Fee', phone: '(508) 463-5910', payUrl: '', active: true, preferred: true, order: 10 },
+  zelle: { label: 'Zelle', buttonLabel: 'Zelle Instructions', note: 'No Processing Fee', phone: '(508) 463-5910', payUrl: '', active: true, preferred: false, order: 10 },
   paypal: { label: 'PayPal', buttonLabel: 'Pay with PayPal', note: 'Accepted for convenience. Opens PayPal in a secure new tab.', phone: '', payUrl: 'https://paypal.me/louispazos', active: true, preferred: false, order: 20 },
   venmo: { label: 'Venmo', buttonLabel: 'Pay with Venmo', note: 'Accepted for convenience. Opens Venmo in a secure new tab.', phone: '', payUrl: 'https://venmo.com/u/Lap27', active: true, preferred: false, order: 30 },
   cashapp: { label: 'Cash App', buttonLabel: 'Pay with Cash App', note: 'Accepted for convenience. Opens Cash App in a secure new tab.', phone: '', payUrl: 'https://cash.app/$Watawonderfulworld', active: true, preferred: false, order: 40 },
@@ -10139,15 +10139,16 @@ function normalizeAdminPaymentMethods(value = {}) {
     const defaults = ADMIN_DEFAULT_PAYMENT_METHODS[key] || {};
     const futureCardIntegration = rawMethod.futureCardIntegration === true || key === 'stripe';
     const candidateUrl = String(rawMethod.payUrl ?? defaults.payUrl ?? '').trim();
+    const note = String(rawMethod.note ?? defaults.note ?? '').trim();
     methods[key] = {
       label: String(rawMethod.label ?? defaults.label ?? key).trim().slice(0, 80) || key,
       buttonLabel: String(rawMethod.buttonLabel ?? defaults.buttonLabel ?? '').trim().slice(0, 100),
-      note: String(rawMethod.note ?? defaults.note ?? '').trim().slice(0, 500),
+      note: (key === 'zelle' && note === 'Preferred - No Processing Fee' ? 'No Processing Fee' : note).slice(0, 500),
       instructions: String(rawMethod.instructions ?? defaults.instructions ?? '').trim().slice(0, 1000),
       phone: String(rawMethod.phone ?? defaults.phone ?? '').trim().slice(0, 80),
       payUrl: /^https:\/\//i.test(candidateUrl) ? candidateUrl : '',
       active: futureCardIntegration ? false : rawMethod.active !== false,
-      preferred: futureCardIntegration ? false : rawMethod.preferred === true,
+      preferred: futureCardIntegration || key === 'zelle' ? false : rawMethod.preferred === true,
       order: Number.isFinite(Number(rawMethod.order)) ? Number(rawMethod.order) : Number(defaults.order) || 999,
       ...(futureCardIntegration ? { futureCardIntegration: true } : {})
     };
@@ -10173,7 +10174,7 @@ function adminPaymentMethodRowMarkup(key, method) {
     <label>Payment phone/contact<input name="paymentMethodPhone" value="${escapeAdminHtml(method.phone)}" maxlength="80" ${locked ? 'readonly' : ''}></label>
     <label>Order<input name="paymentMethodOrder" type="number" min="1" step="1" value="${Number(method.order) || 999}" ${locked ? 'readonly' : ''}></label>
     <label><input name="paymentMethodActive" type="checkbox" ${method.active ? 'checked' : ''} ${locked ? 'disabled' : ''}> Enabled for customers</label>
-    <label><input name="paymentMethodPreferred" type="checkbox" ${method.preferred ? 'checked' : ''} ${locked ? 'disabled' : ''}> Preferred</label>
+    ${key === 'zelle' ? '' : `<label><input name="paymentMethodPreferred" type="checkbox" ${method.preferred ? 'checked' : ''} ${locked ? 'disabled' : ''}> Preferred</label>`}
     ${locked
       ? '<p class="admin-note admin-payment-method-wide">This placeholder stays disabled until a secure card processor is implemented.</p>'
       : builtIn

@@ -67,10 +67,10 @@ const defaultCheckoutPaymentMethods = {
   zelle: {
     label: 'Zelle',
     buttonLabel: 'Zelle Instructions',
-    note: 'Preferred - No Processing Fee',
+    note: 'No Processing Fee',
     phone: '(508) 463-5910',
     active: true,
-    preferred: true
+    preferred: false
   },
   paypal: {
     label: 'PayPal',
@@ -117,16 +117,17 @@ function normalizeCheckoutPaymentMethods(value = {}) {
     const candidateUrl = String(rawMethod.payUrl ?? defaults.payUrl ?? '').trim();
     const payUrl = /^https:\/\//i.test(candidateUrl) ? candidateUrl : '';
     const futureCardIntegration = rawMethod.futureCardIntegration === true || key === 'stripe';
+    const note = String(rawMethod.note ?? defaults.note ?? '').trim();
     methods[key] = {
       label: String(rawMethod.label ?? defaults.label ?? key).trim().slice(0, 80) || key,
       buttonLabel: String(rawMethod.buttonLabel ?? defaults.buttonLabel ?? `Open ${rawMethod.label || key}`).trim().slice(0, 100),
-      note: String(rawMethod.note ?? defaults.note ?? '').trim().slice(0, 500),
+      note: (key === 'zelle' && note === 'Preferred - No Processing Fee' ? 'No Processing Fee' : note).slice(0, 500),
       instructions: String(rawMethod.instructions ?? defaults.instructions ?? '').trim().slice(0, 1000),
       phone: String(rawMethod.phone ?? defaults.phone ?? '').trim().slice(0, 80),
       payUrl,
       qrImage: String(rawMethod.qrImage ?? defaults.qrImage ?? '').trim(),
       active: futureCardIntegration ? false : rawMethod.active !== false,
-      preferred: futureCardIntegration ? false : rawMethod.preferred === true,
+      preferred: futureCardIntegration || key === 'zelle' ? false : rawMethod.preferred === true,
       futureCardIntegration,
       order: Number.isFinite(Number(rawMethod.order)) ? Number(rawMethod.order) : Number(defaults.order) || 999
     };
@@ -233,6 +234,31 @@ function checkoutItemDetails(details = {}) {
   };
 }
 
+const STOREFRONT_CART_KEY = 'mvpluxCart';
+
+function loadStorefrontCart() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STOREFRONT_CART_KEY) || 'null');
+    if (!stored || !Array.isArray(stored.items)) return;
+    const items = stored.items.filter((item) => item && typeof item === 'object' && item.name);
+    const total = Number(stored.total);
+    cart = items;
+    cartTotal = Number.isFinite(total) ? total : items.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+  } catch (_error) {
+    // Keep the in-memory cart when this browser cannot read storage.
+  }
+}
+
+function persistStorefrontCart() {
+  try {
+    localStorage.setItem(STOREFRONT_CART_KEY, JSON.stringify({ items: cart, total: cartTotal }));
+  } catch (_error) {
+    // A blocked browser store must not stop the cart from working on this page.
+  }
+}
+
+loadStorefrontCart();
+
 function addToCart(name, price, image = '', details = {}) {
   ensureCartShell();
   resetCheckoutSubmissionState();
@@ -286,6 +312,7 @@ function checkoutAcceptedOffer(name, price, isTest = false) {
 }
 
 function updateCart() {
+  persistStorefrontCart();
   ensureCartShell();
   const cartCount = document.getElementById('cartCount');
   const cartTotalEl = document.getElementById('cartTotal');
@@ -637,7 +664,7 @@ function paymentModalMarkup() {
         <div id="paymentOptionQr" class="payment-option-qr"></div>
         <div class="payment-order-note">
           <strong>Payment note</strong>
-          <span id="paymentOrderNoteText">Please include your order number in the payment note. Your order will be processed after payment is confirmed.</span>
+          <span id="paymentOrderNoteText">Your order will be processed after payment is confirmed.</span>
         </div>
         <button id="paymentOptionLink" type="button" class="submit-btn">Open Secure Payment Page</button>
         <p id="paymentOptionDisclaimer" class="payment-option-disclaimer">Use one of the active payment options shown here. MVPLUXCREATIONS verifies every payment before production begins.</p>
@@ -820,7 +847,7 @@ function openPaymentOption(key = currentCheckoutPaymentMethod) {
         : 'Submit the order request first. Payment stays pending until MVPLUXCREATIONS confirms the Zelle payment.')
       : (orderNumber
         ? `Please include order number ${orderNumber} in the payment note${customPaymentTotal > 0 ? ` and send exactly ${formatMoney(customPaymentTotal)}` : ''}. Production begins only after MVPLUXCREATIONS manually verifies the full payment.`
-        : 'Please include your order number in the payment note. Submit the order request first if you do not have one yet.');
+        : 'Submit the order request first. Your order will be processed after payment is confirmed.');
   }
   if (link) {
     link.textContent = method.phone ? `Copy ${method.label} Payment Contact` : `Open ${method.label}`;
@@ -875,7 +902,6 @@ function checkoutModalMarkup() {
         <h2>Checkout / Pay</h2>
         <div class="checkout-test-mode-note" data-checkout-test-warning hidden>TEST MODE — No real payment will be requested, sent, captured, or recorded.</div>
         <p class="checkout-intro">Website checkout and free shipping are currently available for U.S. delivery addresses only. International customers may ask us for the matching eBay listing; the eBay price may be different because marketplace fees apply. Or use our manual shipping option: we provide the packaged dimensions and weight, you purchase and email us your shipping label, and a $15 handling fee applies. Please allow 3–5 additional business days for international handling before the package is given to the carrier, plus the carrier's delivery time for the shipping service you purchase.</p>
-        <p class="checkout-email-note">Please include your order number in the payment note. Your order will be processed after payment is confirmed.</p>
         <div id="checkoutAcceptedOfferNotice" class="checkout-accepted-offer-notice"></div>
         <div id="checkoutSuccessNotice" class="checkout-success-notice">
           <strong id="checkoutSuccessTitle">Order request sent</strong>
@@ -4522,6 +4548,9 @@ function selectSportsStandee(key, shouldScroll = true, preferredImage = '') {
 
   sportsStandeeCatalog[key] = product;
   selectedSportsStandeeKey = key;
+  document.querySelector('.sports-showroom')?.querySelectorAll('.showroom-action-row, .showroom-size-builder').forEach((element) => {
+    element.hidden = false;
+  });
 
   const sport = document.getElementById('sportsSelectedSport');
   const name = document.getElementById('sportsSelectedName');
@@ -4587,10 +4616,49 @@ function bindSportsShowroomClicks() {
   });
 }
 
+function showSportsSubcollectionWithoutProduct(child) {
+  const presentation = getEffectiveCategoryPresentation(child?.key) || {};
+  const title = presentation.title || child?.title || child?.key || 'Standee';
+  const image = document.getElementById('sportsMainImage');
+  const name = document.getElementById('sportsSelectedName');
+  const sport = document.getElementById('sportsSelectedSport');
+  const description = document.getElementById('sportsSelectedDescription');
+  const facts = document.getElementById('sportsSelectedFacts');
+  const optionStrip = document.getElementById('sportsOptionStrip');
+  const builder = document.getElementById('sportsSizeBuilder');
+  const showroom = document.querySelector('.sports-showroom');
+  if (showroom) showroom.hidden = false;
+  if (image) {
+    if (presentation.image) {
+      image.src = presentation.image;
+      image.hidden = false;
+    }
+    image.alt = `${title} preview`;
+  }
+  if (sport) sport.textContent = title;
+  if (name) name.textContent = title;
+  if (description) description.textContent = presentation.description || '';
+  if (facts) facts.innerHTML = '';
+  if (optionStrip) optionStrip.innerHTML = '';
+  const choiceSection = optionStrip?.closest('.sports-choice-section');
+  if (choiceSection) choiceSection.hidden = true;
+  showroom?.querySelectorAll('.showroom-action-row, .showroom-size-builder').forEach((element) => {
+    element.hidden = true;
+  });
+  if (builder) {
+    builder.dataset.productName = title;
+    builder.dataset.adminSlug = '';
+  }
+  selectedSportsStandeeKey = '';
+}
+
 function initSportsShowroom() {
   if (!document.getElementById('sportsOptionStrip')) return;
   const showroom = document.querySelector('.sports-showroom');
   if (showroom && !showroom.id) showroom.id = 'selected-standee';
+  // A Subcollection page already chose its own first assigned product. The
+  // main collection card (currently Tom Brady) must not replace that choice.
+  if (categoryGroupState('sports').activeChild) return;
   const player = requestedCollectionProductSlug('sports');
   const startingKey = (player && (getManagedProductBySlug(player) || sportsStandeeCatalog[player])) ? player : selectedSportsStandeeKey;
   setupShowroomChoiceCarousel(document);
@@ -5264,12 +5332,7 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
 
   const orderKey = groupState.activeChild?.key || category;
   const products = orderedCategoryProducts(productsForCategoryGroup(getManagedProductCatalog(), category, groupState.activeChild?.key || ''), orderKey);
-  const groupRepresentative = groupState.activeChild
-    ? representativeProductForCategoryGroup(category, groupState.activeChild)
-    : null;
-  const showroomProducts = groupRepresentative
-    ? [groupRepresentative, ...products.filter((product) => product.slug !== groupRepresentative.slug)]
-    : products;
+  const showroomProducts = products;
   const groupRepresentativeImage = groupState.activeChild
     ? getEffectiveCategoryPresentation(groupState.activeChild.key)?.image || ''
     : '';
@@ -5277,7 +5340,7 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
   const currentBuilderSlug = page.querySelector('.showroom-size-builder')?.dataset.adminSlug || '';
   const currentSlug = showroomProducts.some((product) => product.slug === requestedSlug)
     ? requestedSlug
-    : (showroomProducts.some((product) => product.slug === currentBuilderSlug) ? currentBuilderSlug : showroomProducts[0]?.slug || '');
+    : (!groupState.activeChild && showroomProducts.some((product) => product.slug === currentBuilderSlug) ? currentBuilderSlug : showroomProducts[0]?.slug || '');
   const displayedProducts = groupState.activeChild
     ? products
     : mainCategoryDiscovery(category, currentSlug, products, 20);
@@ -5302,6 +5365,8 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
     if (currentSlug) {
       selectSportsStandee(currentSlug, false, groupRepresentativeImage || requestedCollectionCardImage());
       updateCategoryGroupCurrentProduct(currentSlug);
+    } else if (groupState.activeChild) {
+      showSportsSubcollectionWithoutProduct(groupState.activeChild);
     }
     return;
   }
