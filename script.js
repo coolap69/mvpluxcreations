@@ -5777,6 +5777,44 @@ function bindStandeeDetailNavigation() {
   });
 }
 
+function categoryPageFileName(value) {
+  const file = String(value || '').split(/[?#]/)[0].split('/').pop().trim().toLowerCase();
+  return file.endsWith('.html') ? file : '';
+}
+
+function isCategoryCollectionPageFile(file) {
+  const name = String(file || '').toLowerCase();
+  if (!name || name === 'standee.html' || name === 'index.html' || name === 'admin.html') return false;
+  if (name === 'category.html') return true;
+  const known = new Set();
+  const remember = (category) => {
+    const page = categoryPageFileName(category?.page);
+    if (page) known.add(page);
+    (Array.isArray(category?.pages) ? category.pages : []).forEach((entry) => {
+      const entryName = categoryPageFileName(entry);
+      if (entryName) known.add(entryName);
+    });
+  };
+  Object.values(getAdminCategories()).forEach(remember);
+  (window.MVPLUX_PRODUCT_CATEGORIES || []).forEach(remember);
+  return known.has(name);
+}
+
+function referringCategoryPageHref() {
+  const referrer = String(document.referrer || '');
+  if (!referrer) return '';
+  let parsed;
+  try {
+    parsed = new URL(referrer, window.location.href);
+  } catch (_error) {
+    return '';
+  }
+  if (parsed.origin !== window.location.origin) return '';
+  const file = parsed.pathname.split('/').pop() || '';
+  if (!isCategoryCollectionPageFile(file)) return '';
+  return `${file}${parsed.search}${parsed.hash}`;
+}
+
 function setStandeeBackground(index) {
   const root = document.getElementById('standeeDetailRoot');
   const selected = window.currentStandeeProduct?.backgrounds?.[index];
@@ -5819,7 +5857,7 @@ function renderStandeeDetailPage() {
   const slug = product.slug || requestedSlug;
   const originalHeight = resolveSellableProductHeight(product.originalHeight);
   const originalPrice = calculateCutoutPrice(originalHeight);
-  const collectionHref = productMainCollectionHref(product);
+  const collectionHref = referringCategoryPageHref() || productMainCollectionHref(product);
   window.currentStandeeProduct = product;
   document.title = `${product.title} | MVPLUXCREATIONS`;
 

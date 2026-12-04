@@ -5100,11 +5100,27 @@ body .auth-card .password-field input {
 }
 
 .standee-back-link {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  align-self: flex-start !important;
   width: max-content !important;
-  color: #f4d06f !important;
+  min-height: 34px !important;
+  padding: 8px 12px !important;
+  border: 1px solid rgba(244,208,111,0.62) !important;
+  border-radius: 8px !important;
+  color: #111 !important;
+  background: linear-gradient(180deg, #ffe083, #b88918) !important;
   text-decoration: none !important;
   font-weight: 900 !important;
   font-size: 13px !important;
+  line-height: 1.1 !important;
+  cursor: pointer !important;
+}
+
+.standee-back-link:hover {
+  color: #111 !important;
+  background: linear-gradient(180deg, #fff1ad, #c99722) !important;
 }
 
 .standee-purchase-panel h1 {

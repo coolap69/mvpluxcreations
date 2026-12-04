@@ -128,8 +128,8 @@ Deno.test('all customer browsing paths use normalized navigation without obsolet
     && !detailPage.includes('javascript:history.back()'),
   'Product pages must return to their normalized Main Collection instead of depending on browser history');
   assert(indexHtml.includes('script.js?v=20261014-unified-collection-showrooms')
-    && standeeHtml.includes('script.js?v=20261014-unified-collection-showrooms'),
-  'Homepage and standalone Product pages must request the same current navigation controller');
+    && standeeHtml.includes('script.js?v=20261204-product-preview-back'),
+  'Homepage keeps the current navigation controller and the Product page loads the Back-button controller');
 });
 
 Deno.test('the current View Collection button hands the loaded snapshot to the destination page', () => {
