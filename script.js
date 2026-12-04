@@ -4656,8 +4656,9 @@ function initSportsShowroom() {
   if (!document.getElementById('sportsOptionStrip')) return;
   const showroom = document.querySelector('.sports-showroom');
   if (showroom && !showroom.id) showroom.id = 'selected-standee';
-  // A Subcollection page already chose its own first assigned product. The
-  // main collection card (currently Tom Brady) must not replace that choice.
+  // A Subcollection already featured its card-image product, or the first
+  // assigned product when that image does not uniquely match. The main
+  // collection card must not replace that choice.
   if (categoryGroupState('sports').activeChild) return;
   const player = requestedCollectionProductSlug('sports');
   const startingKey = (player && (getManagedProductBySlug(player) || sportsStandeeCatalog[player])) ? player : selectedSportsStandeeKey;
@@ -5338,9 +5339,17 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
     : '';
   const requestedSlug = selectedProductSlug || (groupState.activeChild ? '' : requestedCollectionProductSlug(category));
   const currentBuilderSlug = page.querySelector('.showroom-size-builder')?.dataset.adminSlug || '';
+  const matchedGroupRepresentative = groupState.activeChild
+    ? representativeProductForCategoryGroup(category, groupState.activeChild)
+    : null;
+  const groupRepresentativeSlug = showroomProducts.some((product) => product.slug === matchedGroupRepresentative?.slug)
+    ? matchedGroupRepresentative.slug
+    : '';
   const currentSlug = showroomProducts.some((product) => product.slug === requestedSlug)
     ? requestedSlug
-    : (!groupState.activeChild && showroomProducts.some((product) => product.slug === currentBuilderSlug) ? currentBuilderSlug : showroomProducts[0]?.slug || '');
+    : (!groupState.activeChild && showroomProducts.some((product) => product.slug === currentBuilderSlug)
+      ? currentBuilderSlug
+      : (groupRepresentativeSlug || showroomProducts[0]?.slug || ''));
   const displayedProducts = groupState.activeChild
     ? products
     : mainCategoryDiscovery(category, currentSlug, products, 20);
