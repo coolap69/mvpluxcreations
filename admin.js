@@ -2781,16 +2781,66 @@ async function publishSavedProductBySlug(slug, label, statusTarget = null, form 
   return saveLiveChangeIds([`product:${slug}`], label || base.title || slug, statusTarget, { workingStateCurrent });
 }
 
+function stageExistingProductFormForDirectLive(form) {
+  const slug = String(form?.dataset?.slug || '');
+  if (!slug || !adminLiveSettings) {
+    setProductSaveState(form, 'SAVE FAILED — WEBSITE NOT CHANGED. Product state is not loaded.', 'failed');
+    return { ok: false };
+  }
+  let patch = collectProductFormData(form);
+  if (Object.keys(patch).length || form._adminBaseRecord?.approvalStatus !== 'approved') {
+    patch = { ...patch, draftStatus: 'ready', approvalStatus: 'approved', updatedAt: new Date().toISOString() };
+  }
+  const savedVersions = new Map(Object.keys(patch).map((field) => [field, form._adminDirtyVersions?.get(field) || 0]));
+  if (!Object.keys(patch).length) return { ok: true, changed: false, slug, patch, savedVersions };
+  const previousProducts = structuredClone(adminLiveSettings.products || {});
+  const record = { ...(adminLiveSettings.products?.[slug] || {}), ...patch };
+  const products = { ...(adminLiveSettings.products || {}), [slug]: record };
+  updateAdminLiveSettings({ products });
+  try {
+    localStorage.setItem('mvpluxAdminProducts', JSON.stringify(cleanAdminProductMap(products)));
+  } catch (_error) {
+    // Browser storage is only a local backup. Save Live reads the in-memory product.
+  }
+  return { ok: true, changed: true, slug, patch, savedVersions, previousProducts, record };
+}
+
+function restoreStagedProductLiveState(staged) {
+  if (!staged?.changed) return;
+  updateAdminLiveSettings({ products: staged.previousProducts || {} });
+  try {
+    localStorage.setItem('mvpluxAdminProducts', JSON.stringify(cleanAdminProductMap(staged.previousProducts || {})));
+  } catch (_error) {
+    // The in-memory product is already restored when browser storage is unavailable.
+  }
+}
+
 async function publishExistingProductForm(form) {
   const button = form.querySelector('[data-publish-product]');
   if (button) button.disabled = true;
+  const staged = stageExistingProductFormForDirectLive(form);
   try {
-    if (!await saveProductForm(form, 'Product prepared for Save Live.', { approvalStatus: 'approved' })) return false;
+    if (!staged.ok) return false;
     const slug = form.dataset.slug;
     const title = effectiveAdminProduct(slug)?.title || slug;
     const published = await publishSavedProductBySlug(slug, title, form.querySelector('[data-product-save-state]'), form);
-    if (published) setStatus(`LIVE — ${title} was saved and verified. Preview Live Product opens the exact customer page.`);
-    return published;
+    if (!published) {
+      restoreStagedProductLiveState(staged);
+      return false;
+    }
+    if (staged.changed) {
+      form._adminBaseRecord = structuredClone({ ...(form._adminBaseRecord || {}), ...(staged.record || {}) });
+      Object.keys(staged.patch || {}).forEach((field) => {
+        if ((form._adminDirtyVersions?.get(field) || 0) === staged.savedVersions?.get(field)) form._adminDirtyFields?.delete(field);
+      });
+      form.querySelector('[data-product-save-conflict]')?.remove();
+    }
+    setStatus(`LIVE — ${title} was saved and verified. Preview Live Product opens the exact customer page.`);
+    return true;
+  } catch (error) {
+    restoreStagedProductLiveState(staged);
+    setProductSaveState(form, `SAVE FAILED — WEBSITE NOT CHANGED. ${error?.message || error}`, 'failed');
+    return false;
   } finally {
     if (button) button.disabled = false;
   }

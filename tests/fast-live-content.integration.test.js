@@ -186,7 +186,10 @@ Deno.test('Admin exposes individual and batch live saves while retaining static 
   assert(!oneStepPreparation.includes('enabled: true'), 'Save Live must never bypass the guarded activation controller by setting the feature flag directly');
   assert(individual.includes('{ workingStateCurrent }'), 'Product Save Live must reuse the authoritative Product state instead of downloading it again');
   const existingProduct = sourceRange(adminSource, 'async function publishExistingProductForm', 'async function publishNewProductFromForm');
-  assert(existingProduct.includes("approvalStatus: 'approved'") && !existingProduct.includes("'Draft saved privately.'"), 'Product Save Live must avoid a separate private-draft and approval round trip');
+  const directProductStage = sourceRange(adminSource, 'function stageExistingProductFormForDirectLive', 'function restoreStagedProductLiveState');
+  assert(!existingProduct.includes('saveProductForm') && !existingProduct.includes('save-working-state') && !existingProduct.includes("'working-state'"), 'existing Product Save Live must not call the draft working-state endpoints');
+  assert(existingProduct.includes('publishSavedProductBySlug') && existingProduct.includes('restoreStagedProductLiveState'), 'existing Product Save Live must use the shared publisher and undo a failed in-memory stage');
+  assert(directProductStage.includes('collectProductFormData') && directProductStage.includes("approvalStatus: 'approved'"), 'the direct live product must carry the open form fields and be approved for the public snapshot');
   const edgeLiveSave = sourceRange(edgeSource, 'async function saveLiveSnapshot', '\n\ntype PublishImageFile');
   const save = sourceRange(adminSource, 'async function savePublicLiveSnapshot', 'async function prepareArchitectureItemsForLive');
   assert(edgeLiveSave.includes('snapshot: _verifiedSnapshot') && edgeLiveSave.includes('return { ...metadata, snapshotFingerprint: fingerprint }'), 'Save Live must not return a duplicate full snapshot after the browser performs its public verification read');
