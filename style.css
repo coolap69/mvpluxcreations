@@ -4996,28 +4996,34 @@ body .auth-card .password-field input {
 }
 
 @media (max-width: 768px) {
-  .category-grid {
+  .category-grid,
+  .sports-player-grid,
+  .standee-related-grid {
     display: grid !important;
     grid-auto-flow: column !important;
     grid-template-columns: none !important;
-    grid-auto-columns: min(82%, 290px) !important;
+    grid-auto-columns: min(90%, 340px) !important;
     gap: 14px !important;
     align-items: stretch !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
     overscroll-behavior-inline: contain !important;
     scroll-snap-type: inline mandatory !important;
-    scroll-padding-inline: 9%;
-    padding: 2px 9% 12px !important;
+    scroll-padding-inline: 14px;
+    padding: 2px 14px 12px !important;
     scrollbar-color: #f4d06f rgba(255,255,255,0.12) !important;
   }
 
-  .category-grid .category-card {
+  .category-grid .category-card,
+  .sports-player-grid .category-card,
+  .standee-related-grid > * {
     scroll-snap-align: center !important;
     min-width: 0 !important;
   }
 
-  .category-grid .category-card img {
+  .category-grid .category-card img,
+  .sports-player-grid .category-card img,
+  .standee-related-grid img {
     width: 100% !important;
     height: 300px !important;
     object-fit: contain !important;
