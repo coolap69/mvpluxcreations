@@ -88,3 +88,49 @@ Deno.test('Save Live publisher requests time out instead of remaining stuck fore
   }
   assertEquals(code, 'ADMIN_SAVE_LIVE_TIMEOUT');
 });
+
+Deno.test('Save Live stops when the publisher body never finishes, without waiting on abort alone', async () => {
+  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
+  const auth = { getSession: async () => ({ data: { session: { access_token: 'admin-token' } } }) };
+  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
+  let fetches = 0;
+  const callAdminPublisher = factory(
+    () => ({ auth }),
+    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+    async () => {
+      fetches += 1;
+      return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    }
+  );
+
+  const originalSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback) => originalSetTimeout(callback, 1);
+  let code = '';
+  try {
+    await callAdminPublisher({ action: 'save-live', snapshot: { version: 1 } });
+  } catch (error) {
+    code = error.code;
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+  assertEquals(code, 'ADMIN_SAVE_LIVE_TIMEOUT');
+  assertEquals(fetches, 1);
+});
+
+Deno.test('a completed Save Live publisher response is returned without consuming the 45 second deadline', async () => {
+  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
+  const auth = { getSession: async () => ({ data: { session: { access_token: 'admin-token' } } }) };
+  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
+  const callAdminPublisher = factory(
+    () => ({ auth }),
+    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+    async () => ({ ok: true, status: 200, json: async () => ({ siteRevision: 9, liveRevision: 4, snapshotFingerprint: 'abc' }) })
+  );
+
+  const started = Date.now();
+  const result = await callAdminPublisher({ action: 'save-live', snapshot: { version: 1 } });
+  assert(Date.now() - started < 1000, 'a finished Save Live response must not wait for the timeout');
+  assertEquals(result.siteRevision, 9);
+  assertEquals(result.liveRevision, 4);
+  assertEquals(result.httpStatus, 200);
+});

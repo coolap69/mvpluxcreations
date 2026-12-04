@@ -2159,26 +2159,45 @@ async function callAdminPublisher(payload) {
   if (!client?.auth || !projectUrl) throw new Error('Supabase is unavailable.');
   const request = async (token) => {
     const controller = new AbortController();
-    const timeoutMs = payload?.action === 'save-live' ? 30000 : 0;
-    const timeoutId = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : 0;
-    try {
-      return await fetch(`${projectUrl}/functions/v1/publish-admin-changes`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          apikey: window.MVPLUX_SUPABASE?.publishableKey || ''
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        const timeoutError = new Error('Save Live timed out before Supabase confirmed the result. Checking the customer website before reporting failure.');
-        timeoutError.code = 'ADMIN_SAVE_LIVE_TIMEOUT';
-        throw timeoutError;
+    const timeoutMs = payload?.action === 'save-live' ? 45000 : 0;
+    let timeoutId = 0;
+    const timeoutError = () => {
+      const error = new Error('Save Live timed out after 45 seconds before Supabase confirmed the result. Checking the customer website before reporting failure.');
+      error.code = 'ADMIN_SAVE_LIVE_TIMEOUT';
+      return error;
+    };
+    const operation = (async () => {
+      try {
+        const response = await fetch(`${projectUrl}/functions/v1/publish-admin-changes`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            apikey: window.MVPLUX_SUPABASE?.publishableKey || ''
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+        const result = await response.json().catch(() => ({}));
+        if (controller.signal.aborted) throw timeoutError();
+        return { response, result };
+      } catch (error) {
+        if (error?.code === 'ADMIN_SAVE_LIVE_TIMEOUT' || controller.signal.aborted) throw timeoutError();
+        throw error;
       }
-      throw error;
+    })();
+    operation.catch(() => {});
+    if (!timeoutMs) return operation;
+    try {
+      return await Promise.race([
+        operation,
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => {
+            controller.abort();
+            reject(timeoutError());
+          }, timeoutMs);
+        })
+      ]);
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
     }
@@ -2186,15 +2205,11 @@ async function callAdminPublisher(payload) {
   const { data } = await client.auth.getSession();
   let token = data?.session?.access_token;
   if (!token) throw new Error('Your Admin session expired. Sign in again before saving.');
-  let response = await request(token);
-  let result = await response.json().catch(() => ({}));
+  let { response, result } = await request(token);
   if (response.status === 401 && result?.code === 'INVALID_ADMIN_SESSION' && typeof client.auth.refreshSession === 'function') {
     const refreshed = await client.auth.refreshSession();
     token = refreshed?.data?.session?.access_token;
-    if (token) {
-      response = await request(token);
-      result = await response.json().catch(() => ({}));
-    }
+    if (token) ({ response, result } = await request(token));
   }
   if (!response.ok) {
     const stage = result.stage ? ` at ${result.stage}` : '';
@@ -5630,7 +5645,7 @@ function productCategoryNames(product) {
   return (product?.categories || []).map((category) => labels.get(category) || category).join(', ') || 'Uncategorized';
 }
 
-function parentProductPickerMarkup(selectedSlug = '', excludedSlug = '', selectName = 'parentProductSlug') {
+function parentProductPickerMarkup(selectedSlug = '', excludedSlug = '', selectName = 'parentProductSlug', required = true) {
   const products = effectiveAdminProducts()
     .filter((product) => product.slug !== excludedSlug)
     .sort((left, right) => String(left.title || left.slug).localeCompare(String(right.title || right.slug)));
@@ -5642,7 +5657,7 @@ function parentProductPickerMarkup(selectedSlug = '', excludedSlug = '', selectN
       </label>
       <label>
         Belongs to product card
-        <select name="${selectName}" data-parent-product-select required>
+        <select name="${selectName}" data-parent-product-select${required ? ' required' : ''}>
           <option value="">Select a product card</option>
           ${products.map((product) => `
             <option value="${escapeAdminHtml(product.slug)}" ${product.slug === selectedSlug ? 'selected' : ''}
@@ -5874,6 +5889,10 @@ async function moveCustomProductToExistingProduct(form) {
   const sourceSlug = form.dataset.slug;
   const source = readCustomProducts().find((product) => product.slug === sourceSlug);
   const parentSlug = form.querySelector('[name="moveParentProductSlug"]')?.value || '';
+  if (!parentSlug) {
+    setStatus('Choose an existing product card before moving this product.');
+    return;
+  }
   const label = form.querySelector('[name="moveImageChoiceLabel"]')?.value.trim() || source?.title || 'Alternate image';
   const parent = effectiveAdminProduct(parentSlug);
   if (!source || !parent || parentSlug === sourceSlug) {
@@ -9771,7 +9790,7 @@ function renderAdminProducts() {
             ${value.custom === true ? `
               <details class="admin-move-product-panel">
                 <summary>Move to existing product</summary>
-                ${parentProductPickerMarkup('', value.slug, 'moveParentProductSlug')}
+                ${parentProductPickerMarkup('', value.slug, 'moveParentProductSlug', false)}
                 <label>
                   Image-choice label
                   <input name="moveImageChoiceLabel" type="text" value="${escapeAdminHtml(value.title || '')}" placeholder="Alternate pose">
