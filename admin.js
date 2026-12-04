@@ -130,9 +130,38 @@ let adminArchitectureState = null;
 let adminSaveQueue = Promise.resolve(true);
 let adminSaveLiveOperation = null;
 let adminSaveLiveRetryAt = 0;
+let adminSaveLiveAbortController = null;
+let adminSaveLiveDeadlineAt = 0;
+const ADMIN_SAVE_LIVE_DEADLINE_MS = 45000;
 const ADMIN_SAVE_LIVE_LEASE_KEY = 'mvpluxAdminSaveLiveLease';
 const ADMIN_SAVE_LIVE_LEASE_MS = 2 * 60 * 1000;
 const ADMIN_SAVE_LIVE_RETRY_COOLDOWN_MS = 30 * 1000;
+
+function saveLiveDeadlineError() {
+  const error = new Error('Save Live stopped after 45 seconds. The website was not changed. You can try again.');
+  error.code = 'ADMIN_SAVE_LIVE_TIMEOUT';
+  return error;
+}
+
+function saveLiveRemainingMs() {
+  if (!adminSaveLiveDeadlineAt) return ADMIN_SAVE_LIVE_DEADLINE_MS;
+  return Math.max(0, adminSaveLiveDeadlineAt - Date.now());
+}
+
+function saveLiveStopRequested() {
+  return Boolean(adminSaveLiveAbortController?.signal.aborted) || (adminSaveLiveDeadlineAt > 0 && Date.now() >= adminSaveLiveDeadlineAt);
+}
+
+function showSaveLiveDeadlineFailure(statusTarget) {
+  const message = 'SAVE FAILED — WEBSITE NOT CHANGED. Save Live stopped after 45 seconds before publishing finished. You can try again.';
+  const pageStatus = globalThis.document?.getElementById?.('adminStatus');
+  if (pageStatus) pageStatus.textContent = message;
+  if (statusTarget) {
+    statusTarget.textContent = message;
+    statusTarget.dataset.state = 'failed';
+  }
+  return message;
+}
 const adminSaveLiveControlStates = new WeakMap();
 let adminSavePending = 0;
 let adminLastSaveSucceeded = null;
@@ -2157,15 +2186,22 @@ async function callAdminPublisher(payload) {
   const client = getAdminClient();
   const projectUrl = window.MVPLUX_SUPABASE?.url;
   if (!client?.auth || !projectUrl) throw new Error('Supabase is unavailable.');
+  const saveLive = payload?.action === 'save-live';
+  const stopSignal = saveLive ? adminSaveLiveAbortController?.signal : null;
   const request = async (token) => {
     const controller = new AbortController();
-    const timeoutMs = payload?.action === 'save-live' ? 45000 : 0;
+    const timeoutMs = saveLive ? saveLiveRemainingMs() : 0;
+    if (saveLive && (timeoutMs === 0 || stopSignal?.aborted)) throw saveLiveDeadlineError();
     let timeoutId = 0;
-    const timeoutError = () => {
-      const error = new Error('Save Live timed out after 45 seconds before Supabase confirmed the result. Checking the customer website before reporting failure.');
-      error.code = 'ADMIN_SAVE_LIVE_TIMEOUT';
-      return error;
-    };
+    const signal = stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal;
+    const timeout = timeoutMs
+      ? new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          controller.abort();
+          reject(saveLiveDeadlineError());
+        }, timeoutMs);
+      })
+      : null;
     const operation = (async () => {
       try {
         const response = await fetch(`${projectUrl}/functions/v1/publish-admin-changes`, {
@@ -2176,38 +2212,59 @@ async function callAdminPublisher(payload) {
             apikey: window.MVPLUX_SUPABASE?.publishableKey || ''
           },
           body: JSON.stringify(payload),
-          signal: controller.signal
+          signal
         });
         const result = await response.json().catch(() => ({}));
-        if (controller.signal.aborted) throw timeoutError();
+        if (signal.aborted) throw saveLiveDeadlineError();
         return { response, result };
       } catch (error) {
-        if (error?.code === 'ADMIN_SAVE_LIVE_TIMEOUT' || controller.signal.aborted) throw timeoutError();
+        if (error?.code === 'ADMIN_SAVE_LIVE_TIMEOUT' || signal.aborted) throw saveLiveDeadlineError();
         throw error;
       }
     })();
     operation.catch(() => {});
-    if (!timeoutMs) return operation;
     try {
-      return await Promise.race([
-        operation,
-        new Promise((_, reject) => {
-          timeoutId = setTimeout(() => {
-            controller.abort();
-            reject(timeoutError());
-          }, timeoutMs);
-        })
-      ]);
+      return await (timeout ? Promise.race([operation, timeout]) : operation);
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
     }
   };
-  const { data } = await client.auth.getSession();
+  if (stopSignal?.aborted || (saveLive && saveLiveStopRequested())) throw saveLiveDeadlineError();
+  let sessionTimer = 0;
+  let session;
+  try {
+    session = payload?.action === 'save-live'
+      ? await Promise.race([
+        client.auth.getSession(),
+        new Promise((_, reject) => {
+          sessionTimer = setTimeout(() => reject(saveLiveDeadlineError()), saveLiveRemainingMs());
+        })
+      ])
+      : await client.auth.getSession();
+  } finally {
+    if (sessionTimer) clearTimeout(sessionTimer);
+  }
+  if (stopSignal?.aborted || (saveLive && saveLiveStopRequested())) throw saveLiveDeadlineError();
+  const { data } = session;
   let token = data?.session?.access_token;
   if (!token) throw new Error('Your Admin session expired. Sign in again before saving.');
   let { response, result } = await request(token);
   if (response.status === 401 && result?.code === 'INVALID_ADMIN_SESSION' && typeof client.auth.refreshSession === 'function') {
-    const refreshed = await client.auth.refreshSession();
+    if (stopSignal?.aborted || (saveLive && saveLiveStopRequested())) throw saveLiveDeadlineError();
+    let refreshTimer = 0;
+    let refreshed;
+    try {
+      refreshed = payload?.action === 'save-live'
+        ? await Promise.race([
+          client.auth.refreshSession(),
+          new Promise((_, reject) => {
+            refreshTimer = setTimeout(() => reject(saveLiveDeadlineError()), saveLiveRemainingMs());
+          })
+        ])
+        : await client.auth.refreshSession();
+    } finally {
+      if (refreshTimer) clearTimeout(refreshTimer);
+    }
     token = refreshed?.data?.session?.access_token;
     if (token) ({ response, result } = await request(token));
   }
@@ -2321,15 +2378,38 @@ async function runAdminSaveLiveOperation(operation, { statusTarget = null, onPro
     return false;
   }
 
+  const controller = new AbortController();
+  adminSaveLiveAbortController = controller;
+  adminSaveLiveDeadlineAt = Date.now() + ADMIN_SAVE_LIVE_DEADLINE_MS;
+  let deadlineId = 0;
+  const deadline = new Promise((_, reject) => {
+    deadlineId = setTimeout(() => {
+      controller.abort();
+      reject(saveLiveDeadlineError());
+    }, ADMIN_SAVE_LIVE_DEADLINE_MS);
+  });
+  deadline.catch(() => {});
   writeAdminSaveLiveLease();
   setAdminSaveLiveControlsBusy(true);
   const heartbeat = window.setInterval(() => writeAdminSaveLiveLease(), 15000);
-  const promise = Promise.resolve().then(operation);
+  const operationPromise = Promise.resolve().then(operation);
+  operationPromise.catch(() => {});
+  const promise = Promise.race([operationPromise, deadline]);
   adminSaveLiveOperation = promise;
   try {
     return await promise;
+  } catch (error) {
+    if (error?.code === 'ADMIN_SAVE_LIVE_TIMEOUT' || controller.signal.aborted) {
+      showSaveLiveDeadlineFailure(statusTarget);
+      onProgress?.('SAVE FAILED — WEBSITE NOT CHANGED. Save Live stopped after 45 seconds before publishing finished. You can try again.', 'failed');
+      return false;
+    }
+    throw error;
   } finally {
+    clearTimeout(deadlineId);
     window.clearInterval(heartbeat);
+    if (adminSaveLiveAbortController === controller) adminSaveLiveAbortController = null;
+    adminSaveLiveDeadlineAt = 0;
     adminSaveLiveOperation = null;
     setAdminSaveLiveControlsBusy(false);
     releaseAdminSaveLiveLease({ preserveUntil: adminSaveLiveRetryAt });
@@ -2373,6 +2453,7 @@ async function savePublicLiveSnapshot(snapshot, label, statusTarget = null, { on
       report(`SAVE FAILED — WEBSITE NOT CHANGED. New physical image file requires the static asset publisher: ${undeployedImages[0]}`, 'failed');
       return false;
     }
+    if (saveLiveStopRequested()) return false;
     let result = {};
     let verified = null;
     try {
@@ -2384,6 +2465,7 @@ async function savePublicLiveSnapshot(snapshot, label, statusTarget = null, { on
         expectedLiveRevision: Number(adminLiveSettings?.liveContentRevision) || 0
       });
     } catch (error) {
+      if (saveLiveStopRequested() || (error?.code === 'ADMIN_SAVE_LIVE_TIMEOUT' && !adminSaveLiveOperation)) return false;
       if (error?.code !== 'ADMIN_SAVE_LIVE_TIMEOUT') throw error;
       verified = await verifyTimedOutAdminLiveSave(snapshot, report);
       const working = await callAdminPublisher({ action: 'working-state', keys: [] });

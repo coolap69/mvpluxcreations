@@ -17,8 +17,25 @@ function sourceRange(start, end) {
   return source.slice(from, to);
 }
 
+function loadPublisher(auth, fetchImpl) {
+  const helpers = sourceRange('function saveLiveDeadlineError()', 'const adminSaveLiveControlStates');
+  const publisher = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
+  const factory = new Function('getAdminClient', 'window', 'fetch', `
+    let adminSaveLiveAbortController = null;
+    let adminSaveLiveDeadlineAt = 0;
+    const ADMIN_SAVE_LIVE_DEADLINE_MS = 45000;
+    ${helpers}
+    ${publisher}
+    return callAdminPublisher;
+  `);
+  return factory(
+    () => ({ auth }),
+    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+    fetchImpl
+  );
+}
+
 Deno.test('Admin publisher refreshes one expired session and retries the same protected request', async () => {
-  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
   const responses = [
     { ok: false, status: 401, json: async () => ({ code: 'INVALID_ADMIN_SESSION', stage: 'authentication' }) },
     { ok: true, status: 200, json: async () => ({ saved: true }) }
@@ -28,15 +45,10 @@ Deno.test('Admin publisher refreshes one expired session and retries the same pr
     getSession: async () => ({ data: { session: { access_token: 'expired-token' } } }),
     refreshSession: async () => ({ data: { session: { access_token: 'refreshed-token' } } })
   };
-  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
-  const callAdminPublisher = factory(
-    () => ({ auth }),
-    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
-    async (_url, options) => {
-      tokens.push(options.headers.Authorization);
-      return responses.shift();
-    }
-  );
+  const callAdminPublisher = loadPublisher(auth, async (_url, options) => {
+    tokens.push(options.headers.Authorization);
+    return responses.shift();
+  });
 
   const result = await callAdminPublisher({ action: 'working-state' });
   assertEquals(tokens, ['Bearer expired-token', 'Bearer refreshed-token']);
@@ -44,15 +56,12 @@ Deno.test('Admin publisher refreshes one expired session and retries the same pr
 });
 
 Deno.test('Admin publisher reports a clear sign-in instruction when refresh cannot restore the session', async () => {
-  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
   const auth = {
     getSession: async () => ({ data: { session: { access_token: 'expired-token' } } }),
     refreshSession: async () => ({ data: { session: null } })
   };
-  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
-  const callAdminPublisher = factory(
-    () => ({ auth }),
-    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+  const callAdminPublisher = loadPublisher(
+    auth,
     async () => ({ ok: false, status: 401, json: async () => ({ code: 'INVALID_ADMIN_SESSION', stage: 'authentication' }) })
   );
 
@@ -67,12 +76,9 @@ Deno.test('Admin publisher reports a clear sign-in instruction when refresh cann
 });
 
 Deno.test('Save Live publisher requests time out instead of remaining stuck forever', async () => {
-  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
   const auth = { getSession: async () => ({ data: { session: { access_token: 'admin-token' } } }) };
-  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
-  const callAdminPublisher = factory(
-    () => ({ auth }),
-    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+  const callAdminPublisher = loadPublisher(
+    auth,
     async (_url, options) => new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
   );
 
@@ -90,18 +96,12 @@ Deno.test('Save Live publisher requests time out instead of remaining stuck fore
 });
 
 Deno.test('Save Live stops when the publisher body never finishes, without waiting on abort alone', async () => {
-  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
   const auth = { getSession: async () => ({ data: { session: { access_token: 'admin-token' } } }) };
-  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
   let fetches = 0;
-  const callAdminPublisher = factory(
-    () => ({ auth }),
-    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
-    async () => {
-      fetches += 1;
-      return { ok: true, status: 200, json: () => new Promise(() => {}) };
-    }
-  );
+  const callAdminPublisher = loadPublisher(auth, async () => {
+    fetches += 1;
+    return { ok: true, status: 200, json: () => new Promise(() => {}) };
+  });
 
   const originalSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (callback) => originalSetTimeout(callback, 1);
@@ -117,13 +117,30 @@ Deno.test('Save Live stops when the publisher body never finishes, without waiti
   assertEquals(fetches, 1);
 });
 
+Deno.test('a hung Save Live session read times out before the publish request is sent', async () => {
+  let fetches = 0;
+  const callAdminPublisher = loadPublisher(
+    { getSession: () => new Promise(() => {}) },
+    async () => { fetches += 1; return { ok: true, status: 200, json: async () => ({}) }; }
+  );
+  const originalSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback) => originalSetTimeout(callback, 1);
+  let code = '';
+  try {
+    await callAdminPublisher({ action: 'save-live' });
+  } catch (error) {
+    code = error.code;
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+  assertEquals(code, 'ADMIN_SAVE_LIVE_TIMEOUT');
+  assertEquals(fetches, 0);
+});
+
 Deno.test('a completed Save Live publisher response is returned without consuming the 45 second deadline', async () => {
-  const functionSource = sourceRange('async function callAdminPublisher', '\n\nasync function undeployedLiveSnapshotImages');
   const auth = { getSession: async () => ({ data: { session: { access_token: 'admin-token' } } }) };
-  const factory = new Function('getAdminClient', 'window', 'fetch', `${functionSource}; return callAdminPublisher;`);
-  const callAdminPublisher = factory(
-    () => ({ auth }),
-    { MVPLUX_SUPABASE: { url: 'https://example.supabase.co', publishableKey: 'public-key' } },
+  const callAdminPublisher = loadPublisher(
+    auth,
     async () => ({ ok: true, status: 200, json: async () => ({ siteRevision: 9, liveRevision: 4, snapshotFingerprint: 'abc' }) })
   );
 
