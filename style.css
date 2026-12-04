@@ -7325,6 +7325,16 @@ button[aria-label="Add to cart"]::before {
 .admin-category-manager-card { grid-template-columns: 76px 1fr auto !important; }
 .admin-warning-message { padding: 11px; border: 1px solid #e8a837; border-radius: 9px; background: #261b08; color: #ffe0a1; }
 .admin-legacy-recovery > summary { cursor: pointer; padding: 12px; color: var(--admin-gold-light); }
+#adminSignedInDevices > summary { cursor: pointer; color: var(--admin-gold-light); font-weight: 800; }
+#adminSignedInDevicesList { display: grid; gap: 10px; margin-top: 12px; }
+#adminSignedInDevices article {
+  padding: 11px 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: #0d0d0d;
+}
+#adminSignedInDevices article p { margin: 0; overflow-wrap: anywhere; }
+#adminSignedInDevices article p + p { margin-top: 4px; }
 
 @media (max-width: 900px) {
   .admin-visual-builder { grid-template-columns: 1fr; }

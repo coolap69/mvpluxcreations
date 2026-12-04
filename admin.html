@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin | MVPLUXCREATIONS</title>
-  <link rel="stylesheet" href="style.css?v=20261204-phone-category-carousel" />
+  <link rel="stylesheet" href="style.css?v=20261204-signed-in-devices" />
 </head>
 <body class="admin-shell">
   <header class="top-nav">
@@ -435,6 +435,19 @@
       </details>
     </section>
 
+    <section class="admin-panel" id="admin-signed-in-devices" data-admin-area="settings" hidden>
+      <details id="adminSignedInDevices">
+        <summary><strong>Signed-in devices</strong></summary>
+        <p class="admin-note">Active login sessions for this admin account. The list appears after its database migration is applied. Sign-out works before that.</p>
+        <div id="adminSignedInDevicesStatus" class="admin-status" aria-live="polite"></div>
+        <div id="adminSignedInDevicesList"></div>
+        <div class="admin-panel-actions">
+          <button id="adminSignOutOtherDevices" type="button">Sign out other devices</button>
+          <button id="adminSignOutAllDevices" class="admin-button admin-button-danger" type="button">Sign out all devices</button>
+        </div>
+      </details>
+    </section>
+
     <section class="admin-panel" id="admin-settings" data-admin-area="settings" hidden>
       <div class="admin-panel-header">
         <h2>Price Rules</h2>
@@ -629,6 +642,6 @@
   <script src="category-presentation.js?v=20261007-shared-subcollection-design"></script>
   <script src="category-publisher.js?v=20260824-collection-representative"></script>
   <script src="storefront-section-layout.js?v=20260911-featured-stage-balance"></script>
-  <script src="admin.js?v=20261021-save-live-singleflight"></script>
+  <script src="admin.js?v=20261204-signed-in-devices"></script>
 </body>
 </html>

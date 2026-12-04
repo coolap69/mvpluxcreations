@@ -11965,6 +11965,145 @@ function bindAdminDraftSaveShortcuts() {
   });
 }
 
+function describeAdminSessionClient(userAgent) {
+  const ua = String(userAgent || '');
+  if (!ua.trim()) return 'Unknown device';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\/|Opera/.test(ua) ? 'Opera'
+    : /Chrome\/|CriOS\//.test(ua) ? 'Chrome'
+    : /Firefox\/|FxiOS\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari'
+    : 'Browser';
+  const device = /iPhone/.test(ua) ? 'iPhone'
+    : /iPad/.test(ua) ? 'iPad'
+    : /Android/.test(ua) ? 'Android'
+    : /Macintosh|Mac OS X/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows'
+    : /CrOS/.test(ua) ? 'Chromebook'
+    : /Linux/.test(ua) ? 'Linux'
+    : 'Desktop';
+  return `${browser} on ${device}`;
+}
+
+function currentAdminSessionId(accessToken) {
+  const segment = String(accessToken || '').split('.')[1];
+  if (!segment) return '';
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+    const claims = JSON.parse(atob(padded));
+    return String(claims.session_id || '');
+  } catch (_error) {
+    return '';
+  }
+}
+
+function formatAdminSessionTime(value) {
+  if (!value) return 'Unknown';
+  const formatted = adminDate(value);
+  return formatted && formatted !== 'Invalid Date' ? formatted : 'Unknown';
+}
+
+async function loadAdminSignedInDevices() {
+  const list = document.getElementById('adminSignedInDevicesList');
+  const status = document.getElementById('adminSignedInDevicesStatus');
+  const client = getAdminClient();
+  if (!list) return false;
+  if (!client?.rpc) {
+    if (status) status.textContent = 'Supabase is not loaded yet.';
+    return false;
+  }
+  if (status) status.textContent = 'Loading signed-in devices...';
+  try {
+    const [{ data: sessionData }, listed] = await Promise.all([
+      client.auth.getSession(),
+      client.rpc('list_my_admin_sessions')
+    ]);
+    if (listed.error) {
+      list.innerHTML = '';
+      if (status) status.textContent = 'The device list is unavailable until the session migration is applied in Supabase. Sign-out buttons still work.';
+      return false;
+    }
+    const currentId = currentAdminSessionId(sessionData?.session?.access_token).toLowerCase();
+    const sessions = (Array.isArray(listed.data) ? listed.data : []).slice().sort((a, b) => (
+      String(b.refreshed_at || b.created_at || '').localeCompare(String(a.refreshed_at || a.created_at || ''))
+    ));
+    if (!sessions.length) {
+      list.innerHTML = '<p><small>No active sessions were returned.</small></p>';
+      if (status) status.textContent = '';
+      return true;
+    }
+    list.innerHTML = sessions.map((session) => {
+      const current = String(session.id || '').toLowerCase() === currentId;
+      const agent = session.user_agent ? `<p><small>${escapeAdminHtml(session.user_agent)}</small></p>` : '';
+      return `<article${current ? ' data-admin-session-current="true"' : ''}>
+        <p><strong>${escapeAdminHtml(describeAdminSessionClient(session.user_agent))}</strong>${current ? ' · This device' : ''}</p>
+        <p><small>IP ${escapeAdminHtml(session.ip || 'Unavailable')} · Signed in ${escapeAdminHtml(formatAdminSessionTime(session.created_at))} · Last active ${escapeAdminHtml(formatAdminSessionTime(session.refreshed_at))}</small></p>
+        ${agent}
+      </article>`;
+    }).join('');
+    if (status) status.textContent = '';
+    return true;
+  } catch (error) {
+    list.innerHTML = '';
+    if (status) status.textContent = `Could not load signed-in devices. ${error?.message || error}`;
+    return false;
+  }
+}
+
+async function signOutAdminDevices(scope) {
+  const allDevices = scope === 'global';
+  const prompt = allDevices
+    ? 'Sign out this admin account on every device, including this one?'
+    : 'Sign out this admin account on every other device? This browser stays signed in.';
+  if (!window.confirm(prompt)) return;
+  const client = getAdminClient();
+  const status = document.getElementById('adminSignedInDevicesStatus');
+  const buttons = ['adminSignOutAllDevices', 'adminSignOutOtherDevices']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if (!client?.auth?.signOut) {
+    if (status) status.textContent = 'Supabase is not loaded yet.';
+    return;
+  }
+  buttons.forEach((button) => { button.disabled = true; });
+  const { error } = await client.auth.signOut({ scope });
+  if (error) {
+    buttons.forEach((button) => { button.disabled = false; });
+    if (status) status.textContent = `Could not sign out. ${error.message || error}`;
+    return;
+  }
+  if (allDevices) {
+    localStorage.removeItem('mvpluxAdminSignedIn');
+    localStorage.removeItem('mvpluxAdminAnywhere');
+    localStorage.removeItem('mvpluxIsAdminApproved');
+    localStorage.removeItem('mvpluxSignedInName');
+    localStorage.removeItem('mvpluxCustomerSignedIn');
+    window.location.href = 'signin.html';
+    return;
+  }
+  buttons.forEach((button) => { button.disabled = false; });
+  const listed = await loadAdminSignedInDevices();
+  if (status) {
+    const signedOut = 'Other devices were signed out. This browser is still signed in.';
+    status.textContent = listed ? signedOut : `${signedOut} ${status.textContent}`;
+  }
+}
+
+function setupAdminSignedInDevices() {
+  const details = document.getElementById('adminSignedInDevices');
+  details?.addEventListener('toggle', () => {
+    if (!details.open) return;
+    return loadAdminSignedInDevices();
+  });
+  document.getElementById('adminSignOutOtherDevices')?.addEventListener('click', () => {
+    void signOutAdminDevices('others');
+  });
+  document.getElementById('adminSignOutAllDevices')?.addEventListener('click', () => {
+    void signOutAdminDevices('global');
+  });
+}
+
 function setupAdminArchitectureWorkspace() {
   const nav = document.querySelector('.admin-workspace-nav');
   if (nav) nav.hidden = false;
@@ -11983,6 +12122,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await adminStateUtilsPromise;
   const hasAdminAccess = await requireSupabaseAdminAccess();
   setupAdminTestMode();
+  setupAdminSignedInDevices();
   adminAccessReady = hasAdminAccess;
   if (hasAdminAccess) void loadAdminCustomOrderNotificationCount();
   const loadedAdminState = hasAdminAccess ? await loadAdminLiveSettings(ADMIN_DASHBOARD_COLLECTIONS, { replace: true }).catch(() => null) : null;
