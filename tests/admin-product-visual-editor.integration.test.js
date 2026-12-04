@@ -351,7 +351,8 @@ Deno.test('Product Save remains private and Publish saves latest state before th
   const publish = sourceRange(adminSource, 'async function publishExistingProductForm', '\n\nasync function publishNewProductFromForm');
   assert(save.includes('saveAdminProductFieldPatch') && save.includes('DRAFT SAVED — PRIVATE'), 'Save Draft must persist through the existing normalized private Product save path');
   assert(!save.includes('publishScopedChangeIds'), 'Save Draft must not publish customer content');
-  assert(publish.indexOf('await saveProductForm') < publish.indexOf('publishSavedProductBySlug'), 'Publish Product / Standee must save the newest Product Editor state before using the shared publisher');
+  assert(!publish.includes('saveProductForm'), 'existing Product Save Live must publish the open form without the private draft save');
+  assert(publish.includes('stageExistingProductFormForDirectLive') && publish.indexOf('stageExistingProductFormForDirectLive') < publish.indexOf('publishSavedProductBySlug'), 'existing Product Save Live must apply the open form before the shared publisher');
   assert(adminSource.includes('PUBLISHED VERSION EXISTS · DRAFT HAS UNPUBLISHED CHANGES'), 'published Product with newer private edits must have an unmistakable lifecycle state');
   for (const preserved of ['DRAFT PREVIEW — NOT LIVE YET', 'Reset Card Layout', 'admin-category-editor-actions']) assert(adminSource.includes(preserved), `existing Homepage Collection Card editor feature was lost: ${preserved}`);
 });
