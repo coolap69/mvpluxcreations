@@ -1912,16 +1912,16 @@ function getFanCardOptionsHref(card) {
   if (!card) return '';
   if (card.dataset.optionsHref) return card.dataset.optionsHref;
 
-  if (card.classList.contains('wanted-card-1')) return 'sports-legends.html#selected-standee';
-  if (card.classList.contains('wanted-card-2')) return 'movie-inspired.html#selected-standee';
-  if (card.classList.contains('wanted-card-3')) return 'music-artists.html#selected-standee';
-  if (card.classList.contains('wanted-card-4')) return 'dinosaur-cutouts.html#selected-standee';
-  if (card.classList.contains('wanted-card-5')) return 'fan-inspired.html#selected-standee';
+  if (card.classList.contains('wanted-card-1')) return 'sports-legends.html?product=kobe-bryant#selected-standee';
+  if (card.classList.contains('wanted-card-2')) return 'movie-inspired.html?product=captain-america-custom-cardboard-standee#selected-standee';
+  if (card.classList.contains('wanted-card-3')) return 'music-artists.html?product=red-jacket-performer#selected-standee';
+  if (card.classList.contains('wanted-card-4')) return 'dinosaur-cutouts.html?product=t-rex#selected-standee';
+  if (card.classList.contains('wanted-card-5')) return 'music-artists.html?product=zombie-dance-look#selected-standee';
 
   const label = card.querySelector('.fan-gallery-label, h4')?.textContent?.toLowerCase() || '';
-  if (label.includes('golden') || label.includes('hero')) return 'religious-cutouts.html#selected-standee';
-  if (label.includes('dinosaur')) return 'dinosaur-cutouts.html#selected-standee';
-  if (label.includes('vip') || label.includes('spotlight')) return 'music-artists.html#selected-standee';
+  if (label.includes('golden') || label.includes('hero')) return 'religious-cutouts.html?product=jesus-white-robe-6ft#selected-standee';
+  if (label.includes('dinosaur')) return 'dinosaur-cutouts.html?product=t-rex#selected-standee';
+  if (label.includes('vip') || label.includes('spotlight')) return 'music-artists.html?product=pop-star-look#selected-standee';
   return 'fan-inspired.html#selected-standee';
 }
 
