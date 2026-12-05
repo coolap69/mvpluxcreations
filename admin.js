@@ -9548,11 +9548,32 @@ function collectionGridCardBackgroundOptions(selected = '') {
   );
 }
 
+function collectionGridCardBackgroundZoom(sizePercent) {
+  return Number(sizePercent) / 100;
+}
+
+function collectionGridCardBackgroundShift(positionPercent, zoom) {
+  const centered = (50 - Number(positionPercent)) / 50;
+  const reach = Math.abs(zoom - 1) / 2 + 0.2;
+  const percent = Math.round(centered * reach * 1000) / 10;
+  return `${percent}%`;
+}
+
+function collectionGridCardBackgroundTransform(design) {
+  const zoom = collectionGridCardBackgroundZoom(design.backgroundSizePercent);
+  const x = collectionGridCardBackgroundShift(design.backgroundPositionX, zoom);
+  const y = collectionGridCardBackgroundShift(design.backgroundPositionY, zoom);
+  if (zoom === 1 && x === '0%' && y === '0%') return 'none';
+  if (zoom === 1) return `translate(${x}, ${y})`;
+  return `translate(${x}, ${y}) scale(${zoom})`;
+}
+
 function collectionGridCardPreviewProperties(design) {
   const image = String(design.backgroundImage || '').replace(/["'()\\]/g, '');
   const background = image ? `url('${image}')` : 'none';
-  const backgroundSize = Number(design.backgroundSizePercent) === 100 ? 'cover' : `${design.backgroundSizePercent}%`;
-  return `--grid-card-bg:${background};--grid-card-bg-position:${design.backgroundPositionX}% ${design.backgroundPositionY}%;--grid-card-bg-size:${backgroundSize};--grid-card-img-size:${design.imageSizePercent}%;--grid-card-img-x:${design.imagePositionX}%;--grid-card-img-y:${design.imagePositionY}%`;
+  const transform = collectionGridCardBackgroundTransform(design);
+  const layered = transform !== 'none';
+  return `--grid-card-bg:${layered ? 'none' : background};--grid-card-bg-layer:${layered ? background : 'none'};--grid-card-bg-transform:${transform};--grid-card-img-size:${design.imageSizePercent}%;--grid-card-img-x:${design.imagePositionX}%;--grid-card-img-y:${design.imagePositionY}%`;
 }
 
 function collectionGridCardSample(scope) {

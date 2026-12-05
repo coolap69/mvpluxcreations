@@ -4995,10 +4995,24 @@ body .auth-card .password-field input {
   border: 1px solid rgba(244,208,111,0.35) !important;
   background-color: #050505 !important;
   background-image: var(--grid-card-bg, url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg")) !important;
-  background-position: var(--grid-card-bg-position, center center) !important;
-  background-size: var(--grid-card-bg-size, cover) !important;
+  background-position: center center !important;
+  background-size: cover !important;
   background-repeat: no-repeat !important;
   cursor: pointer !important;
+}
+
+.category-card-media::before {
+  content: "" !important;
+  position: absolute !important;
+  z-index: 0 !important;
+  inset: 0 !important;
+  background-image: var(--grid-card-bg-layer, none) !important;
+  background-position: center center !important;
+  background-size: cover !important;
+  background-repeat: no-repeat !important;
+  transform: var(--grid-card-bg-transform, none) !important;
+  transform-origin: center center !important;
+  pointer-events: none !important;
 }
 
 .category-card img {
@@ -5012,6 +5026,7 @@ body .auth-card .password-field input {
   object-fit: contain !important;
   object-position: center center !important;
   transform: translate(-50%, -50%) !important;
+  z-index: 1 !important;
   border: 0 !important;
   border-radius: 0 !important;
   background: none !important;
@@ -7291,8 +7306,8 @@ button[aria-label="Add to cart"]::before {
 .standee-related-products h2 { margin: 0 0 12px; }
 .standee-related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 210px)); gap: 14px; }
 .standee-related-card { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid rgba(212,175,55,.28); border-radius: 12px; background: rgba(10,10,10,.88); color: inherit; text-decoration: none; }
-.standee-related-card .category-card-media { height: 160px !important; border: 0 !important; border-radius: 9px !important; background-color: rgba(255,255,255,.04) !important; background-image: var(--grid-card-bg, none) !important; background-position: var(--grid-card-bg-position, center center) !important; background-size: var(--grid-card-bg-size, cover) !important; background-repeat: no-repeat !important; }
-.standee-related-card img { position: absolute; left: var(--grid-card-img-x, 50%); top: var(--grid-card-img-y, 50%); width: var(--grid-card-img-size, 100%); height: var(--grid-card-img-size, 100%); max-width: none; object-fit: contain; object-position: center center; transform: translate(-50%, -50%); border-radius: 0; background: none; }
+.standee-related-card .category-card-media { height: 160px !important; border: 0 !important; border-radius: 9px !important; background-color: rgba(255,255,255,.04) !important; background-image: var(--grid-card-bg, none) !important; background-position: center center !important; background-size: cover !important; background-repeat: no-repeat !important; }
+.standee-related-card img { position: absolute; z-index: 1; left: var(--grid-card-img-x, 50%); top: var(--grid-card-img-y, 50%); width: var(--grid-card-img-size, 100%); height: var(--grid-card-img-size, 100%); max-width: none; object-fit: contain; object-position: center center; transform: translate(-50%, -50%); border-radius: 0; background: none; }
 .standee-related-card span { color: #d4af37; font-weight: 850; }
 @media (max-width: 980px) {
   .admin-category-card-summary { grid-template-columns: auto 80px 1fr; }
