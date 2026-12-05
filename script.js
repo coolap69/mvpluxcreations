@@ -5097,13 +5097,36 @@ function resolveCollectionGridCardDesign(categoryKey = '', globalDisplaySettings
   return normalizedCollectionGridCardDesign({ ...(universal || {}), ...(override || {}) });
 }
 
+function collectionGridCardBackgroundZoom(sizePercent) {
+  return Number(sizePercent) / 100;
+}
+
+function collectionGridCardBackgroundShift(positionPercent, zoom) {
+  const centered = (50 - Number(positionPercent)) / 50;
+  const reach = Math.abs(zoom - 1) / 2 + 0.2;
+  const percent = Math.round(centered * reach * 1000) / 10;
+  return `${percent}%`;
+}
+
+function collectionGridCardBackgroundTransform(design) {
+  const zoom = collectionGridCardBackgroundZoom(design.backgroundSizePercent);
+  const x = collectionGridCardBackgroundShift(design.backgroundPositionX, zoom);
+  const y = collectionGridCardBackgroundShift(design.backgroundPositionY, zoom);
+  if (zoom === 1 && x === '0%' && y === '0%') return 'none';
+  if (zoom === 1) return `translate(${x}, ${y})`;
+  return `translate(${x}, ${y}) scale(${zoom})`;
+}
+
 function collectionGridCardCustomProperties(design) {
   if (!design) return null;
   const image = String(design.backgroundImage || '').replaceAll('"', '\\"');
+  const background = image ? `url("${image}")` : 'none';
+  const transform = collectionGridCardBackgroundTransform(design);
+  const layered = transform !== 'none';
   return {
-    '--grid-card-bg': image ? `url("${image}")` : 'none',
-    '--grid-card-bg-position': `${design.backgroundPositionX}% ${design.backgroundPositionY}%`,
-    '--grid-card-bg-size': Number(design.backgroundSizePercent) === 100 ? 'cover' : `${design.backgroundSizePercent}%`,
+    '--grid-card-bg': layered ? 'none' : background,
+    '--grid-card-bg-layer': layered ? background : 'none',
+    '--grid-card-bg-transform': transform,
     '--grid-card-img-size': `${design.imageSizePercent}%`,
     '--grid-card-img-x': `${design.imagePositionX}%`,
     '--grid-card-img-y': `${design.imagePositionY}%`
@@ -5113,7 +5136,7 @@ function collectionGridCardCustomProperties(design) {
 function applyCollectionGridCardDesignToElement(element, categoryKey = '', globalDisplaySettings = getAdminGlobalDisplaySettings()) {
   if (!element?.style) return null;
   const properties = collectionGridCardCustomProperties(resolveCollectionGridCardDesign(categoryKey, globalDisplaySettings));
-  ['--grid-card-bg', '--grid-card-bg-position', '--grid-card-bg-size', '--grid-card-img-size', '--grid-card-img-x', '--grid-card-img-y'].forEach((name) => {
+  ['--grid-card-bg', '--grid-card-bg-layer', '--grid-card-bg-transform', '--grid-card-img-size', '--grid-card-img-x', '--grid-card-img-y'].forEach((name) => {
     if (!properties) element.style.removeProperty(name);
     else element.style.setProperty(name, properties[name]);
   });

@@ -100,16 +100,31 @@ Deno.test('storefront grid cards inherit the universal design and keep the curre
   const sports = runtime.resolveCollectionGridCardDesign('sports', settings);
   assert(sports.backgroundImage === 'images/sports-stage.jpg' && sports.imagePositionX === 30 && sports.imageSizePercent === 88 && sports.backgroundPositionY === 60, 'a Main Collection override must replace only the fields it saves');
   const properties = runtime.collectionGridCardCustomProperties(universal);
-  assert(properties['--grid-card-bg-size'] === 'cover' && properties['--grid-card-img-size'] === '88%' && properties['--grid-card-img-x'] === '50%' && properties['--grid-card-img-y'] === '42%', 'zoom 100 must keep the current cover background while standee placement stays adjustable');
+  assert(properties['--grid-card-bg-transform'] === 'translate(4%, -4%)' && properties['--grid-card-bg'] === 'none' && properties['--grid-card-bg-layer'] === 'url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg")' && properties['--grid-card-img-size'] === '88%' && properties['--grid-card-img-x'] === '50%' && properties['--grid-card-img-y'] === '42%', 'position must move the cover layer at zoom 100 while standee placement stays adjustable');
+  const centered = runtime.collectionGridCardCustomProperties({ ...universal, backgroundPositionX: 50, backgroundPositionY: 50, backgroundSizePercent: 100 });
+  assert(centered['--grid-card-bg-transform'] === 'none' && centered['--grid-card-bg-layer'] === 'none' && centered['--grid-card-bg'] === 'url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg")', 'zoom 100 centered must keep the current cover background on the card');
+  const zoomed = runtime.collectionGridCardCustomProperties({ ...universal, backgroundPositionX: 50, backgroundPositionY: 15, backgroundSizePercent: 160 });
+  assert(zoomed['--grid-card-bg'] === 'none' && zoomed['--grid-card-bg-transform'] === 'translate(0%, 35%) scale(1.6)', 'zoom must scale the cover fit and up/down must pan that scaled image');
+  const shrunk = runtime.collectionGridCardCustomProperties({ ...universal, backgroundPositionX: 50, backgroundPositionY: 50, backgroundSizePercent: 50 });
+  assert(shrunk['--grid-card-bg-transform'] === 'translate(0%, 0%) scale(0.5)', 'zoom below 100 must shrink the same cover fit');
   const element = { style: { props: {}, setProperty(name, value) { this.props[name] = value; }, removeProperty(name) { delete this.props[name]; } } };
   runtime.applyCollectionGridCardDesignToElement(element, 'movie-characters', {});
   assert(Object.keys(element.style.props).length === 0, 'applying an unsaved design must not set card variables');
   runtime.applyCollectionGridCardDesignToElement(element, 'sports', settings);
-  assert(element.style.props['--grid-card-bg'] === 'url("images/sports-stage.jpg")' && element.style.props['--grid-card-img-x'] === '30%', 'saved draft or live settings must reach the card variables');
+  assert(element.style.props['--grid-card-bg-layer'] === 'url("images/sports-stage.jpg")' && element.style.props['--grid-card-img-x'] === '30%' && element.style.props['--grid-card-bg-transform'] === 'translate(4%, -4%)', 'saved draft or live settings must reach the card variables');
+  const adminHelpers = sourceRange(adminSource, 'function collectionGridCardBackgroundZoom', '\n\nfunction collectionGridCardSample');
+  const adminRuntime = new Function(`${adminHelpers}\nreturn { collectionGridCardPreviewProperties };`)();
+  const previewCentered = adminRuntime.collectionGridCardPreviewProperties({ ...universal, backgroundPositionX: 50, backgroundPositionY: 50 });
+  assert(previewCentered.includes("--grid-card-bg:url('images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg')") && previewCentered.includes('--grid-card-bg-layer:none') && previewCentered.includes('--grid-card-bg-transform:none') && previewCentered.includes('--grid-card-img-y:42%'), 'the admin preview at 100% centered must use the same cover background');
+  const previewZoomed = adminRuntime.collectionGridCardPreviewProperties({ backgroundImage: 'images/sports-stage.jpg', backgroundPositionX: 50, backgroundPositionY: 15, backgroundSizePercent: 160, imageSizePercent: 88, imagePositionX: 30, imagePositionY: 42 });
+  assert(previewZoomed.includes('--grid-card-bg:none') && previewZoomed.includes("--grid-card-bg-layer:url('images/sports-stage.jpg')") && previewZoomed.includes('--grid-card-bg-transform:translate(0%, 35%) scale(1.6)') && previewZoomed.includes('--grid-card-img-x:30%'), 'the admin preview must scale and pan the same cover layer as the storefront');
   assert(storefrontSource.includes('function applyVisibleCollectionGridCardDesign') && storefrontSource.includes('getAdminGlobalDisplaySettings()'), 'Previewing Saved Draft must read the same private global settings as the rest of the storefront');
+  assert(!storefrontSource.includes('--grid-card-bg-size') && !adminSource.includes('--grid-card-bg-size') && !styleSource.includes('--grid-card-bg-size'), 'zoom must not switch from cover to a width-only percentage');
   assert(styleSource.includes('var(--grid-card-bg, url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg"))')
-    && styleSource.includes('var(--grid-card-bg-position, center center)')
-    && styleSource.includes('var(--grid-card-bg-size, cover)')
+    && styleSource.includes('var(--grid-card-bg-layer, none)')
+    && styleSource.includes('var(--grid-card-bg-transform, none)')
+    && styleSource.includes('var(--grid-card-bg, none)')
+    && styleSource.includes('background-size: cover')
     && styleSource.includes('object-fit: contain')
     && styleSource.includes('object-position: center center'), 'the current sci-fi card must remain the fallback until a design is saved');
 });
