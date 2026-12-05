@@ -2520,6 +2520,11 @@ async function saveAllOpenAdminChanges({ quiet = false } = {}) {
     if (!quiet) setStatus('Save All stopped at Shared Product Showroom Design.');
     return false;
   }
+  const collectionGridCardForm = document.querySelector('[data-collection-grid-card-form][data-editor-dirty="true"]');
+  if (collectionGridCardForm && !await saveCollectionGridCardDesign(collectionGridCardForm)) {
+    if (!quiet) setStatus('Save All stopped at Collection Grid Card Design.');
+    return false;
+  }
   for (const form of document.querySelectorAll('.admin-product-card[data-slug]')) {
     if (!form._adminDirtyFields?.size) continue;
     if (!await saveProductForm(form)) {
@@ -3973,7 +3978,10 @@ function repositoryFilePickerKind(select) {
 
 function repositoryFilePickerSelectionLabel(select) {
   const values = [...(select?.selectedOptions || [])].map((option) => option.value).filter(Boolean);
-  if (!values.length) return select?.multiple ? 'No images selected' : 'No image selected';
+  if (!values.length) {
+    if (select?.hasAttribute('data-collection-grid-card-background-picker')) return 'No Background';
+    return select?.multiple ? 'No images selected' : 'No image selected';
+  }
   if (select?.multiple) return `${values.length} image${values.length === 1 ? '' : 's'} selected`;
   return values[0].replace(/^images\//i, '');
 }
@@ -4074,9 +4082,26 @@ function renderRepositoryFileBrowser() {
   refreshRepositoryFilePicker(select);
 }
 
+function ensureRepositorySelectOptions(select) {
+  if (!select) return;
+  const selected = select.value;
+  const paths = creationImageLibrary(repositoryFilePickerKind(select));
+  if (selected && !paths.includes(selected) && validatePublishImagePath(selected)) paths.unshift(selected);
+  const existing = new Set([...select.options].map((option) => option.value));
+  paths.forEach((path) => {
+    if (existing.has(path)) return;
+    const option = document.createElement('option');
+    option.value = path;
+    option.textContent = path.replace(/^images\//i, '');
+    select.append(option);
+  });
+  if ([...select.options].some((option) => option.value === selected)) select.value = selected;
+}
+
 async function openRepositoryFileBrowser(select) {
   if (!select) return;
   if (!imageInventoryLoaded) await loadImageDraftInventory({ renderInbox: false });
+  ensureRepositorySelectOptions(select);
   activeRepositoryFileSelect = select;
   activeRepositoryFolder = '';
   const dialog = repositoryFileBrowserDialog();
@@ -4099,7 +4124,7 @@ function attachRepositoryFilePicker(select, kind = '') {
 }
 
 function attachRepositoryFilePickers(root = document) {
-  root?.querySelectorAll?.('[data-admin-image-picker], .admin-product-visual-picker, [data-new-image-choice-path], [data-replace-image-choice-target], [data-product-showroom-background-picker]').forEach((select) => {
+  root?.querySelectorAll?.('[data-admin-image-picker], .admin-product-visual-picker, [data-new-image-choice-path], [data-replace-image-choice-target], [data-product-showroom-background-picker], [data-collection-grid-card-background-picker]').forEach((select) => {
     attachRepositoryFilePicker(select, repositoryFilePickerKind(select));
   });
 }
@@ -6116,6 +6141,21 @@ function architectureReviewItems() {
       page: 'products'
     });
   }
+  const baselineCollectionGridCards = structuredClone(baseline.globalDisplaySettings?.collectionGridCards || {});
+  const currentCollectionGridCards = structuredClone(adminLiveSettings?.globalDisplaySettings?.collectionGridCards || {});
+  if (!semanticValuesEqual(baselineCollectionGridCards, currentCollectionGridCards)) {
+    items.push({
+      id: 'collectionGridCards:all',
+      type: 'collection-grid-card-design',
+      key: 'all',
+      group: 'Collection Grid Card Design',
+      title: 'Collection grid card backgrounds and standee placement',
+      approved: true,
+      before: baselineCollectionGridCards,
+      after: currentCollectionGridCards,
+      page: 'collections'
+    });
+  }
   const baselineSubcollectionCards = structuredClone(baseline.globalDisplaySettings?.subcollectionCards || {});
   const currentSubcollectionCards = structuredClone(adminLiveSettings?.globalDisplaySettings?.subcollectionCards || {});
   if (!semanticValuesEqual(baselineSubcollectionCards, currentSubcollectionCards)) {
@@ -6219,6 +6259,12 @@ function buildSelectedArchitectureSnapshot(items) {
       baseline.globalDisplaySettings = {
         ...(baseline.globalDisplaySettings || {}),
         productShowrooms: structuredClone(current.globalDisplaySettings?.productShowrooms || {})
+      };
+    }
+    if (item.type === 'collection-grid-card-design') {
+      baseline.globalDisplaySettings = {
+        ...(baseline.globalDisplaySettings || {}),
+        collectionGridCards: structuredClone(current.globalDisplaySettings?.collectionGridCards || {})
       };
     }
     if (item.type === 'subcollection-card-design') {
@@ -9411,6 +9457,310 @@ function setupCategoryManagerEvents() {
   });
 }
 
+function collectionGridCardDesignDefaults() {
+  return {
+    backgroundImage: 'images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg',
+    backgroundPositionX: 50,
+    backgroundPositionY: 50,
+    backgroundSizePercent: 100,
+    imageSizePercent: 100,
+    imagePositionX: 50,
+    imagePositionY: 50
+  };
+}
+
+function collectionGridCardNumber(value, fallback, minimum, maximum) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.min(maximum, Math.max(minimum, parsed)) : fallback;
+}
+
+function normalizedCollectionGridCardDesign(value = {}) {
+  const defaults = collectionGridCardDesignDefaults();
+  const requested = Object.prototype.hasOwnProperty.call(value, 'backgroundImage')
+    ? String(value.backgroundImage ?? '').trim()
+    : defaults.backgroundImage;
+  const backgroundImage = !requested || validatePublishImagePath(requested) ? requested : defaults.backgroundImage;
+  return {
+    backgroundImage,
+    backgroundPositionX: collectionGridCardNumber(value.backgroundPositionX, defaults.backgroundPositionX, 0, 100),
+    backgroundPositionY: collectionGridCardNumber(value.backgroundPositionY, defaults.backgroundPositionY, 0, 100),
+    backgroundSizePercent: collectionGridCardNumber(value.backgroundSizePercent, defaults.backgroundSizePercent, 50, 300),
+    imageSizePercent: collectionGridCardNumber(value.imageSizePercent, defaults.imageSizePercent, 30, 140),
+    imagePositionX: collectionGridCardNumber(value.imagePositionX, defaults.imagePositionX, 0, 100),
+    imagePositionY: collectionGridCardNumber(value.imagePositionY, defaults.imagePositionY, 0, 100)
+  };
+}
+
+function collectionGridCardSettingsRecord(settings = adminLiveSettings?.globalDisplaySettings) {
+  const source = settings?.collectionGridCards;
+  return source && typeof source === 'object' && !Array.isArray(source) ? source : {};
+}
+
+function collectionGridCardOverrideKeys(settings = adminLiveSettings?.globalDisplaySettings) {
+  const record = collectionGridCardSettingsRecord(settings);
+  return Object.keys(record).filter((key) => key !== 'default' && record[key] && typeof record[key] === 'object' && !Array.isArray(record[key]));
+}
+
+function collectionGridCardsUniversalRecord(design) {
+  return { default: normalizedCollectionGridCardDesign(design) };
+}
+
+function collectionGridCardTitle(key) {
+  const category = readAdminCategories()[key];
+  if (category?.title) return category.title;
+  const catalog = (window.MVPLUX_PRODUCT_CATEGORIES || []).find((item) => item.key === key);
+  return catalog?.label || catalog?.title || key;
+}
+
+function collectionGridCardScopeChoices() {
+  const deleted = new Set(readDeletedCategories());
+  const live = Object.values(readAdminCategories()).filter((category) => category?.key && !category.parentKey && category.visible !== false && !deleted.has(category.key));
+  const source = live.length
+    ? live.map((category) => ({ key: category.key, title: category.title || category.key }))
+    : (window.MVPLUX_PRODUCT_CATEGORIES || []).filter((category) => category?.key && !category.parentKey).map((category) => ({ key: category.key, title: category.label || category.title || category.key }));
+  return source.sort((left, right) => String(left.title).localeCompare(String(right.title)));
+}
+
+function collectionGridCardDesignForScope(scope, settings = adminLiveSettings?.globalDisplaySettings) {
+  const record = collectionGridCardSettingsRecord(settings);
+  const universal = record.default && typeof record.default === 'object' ? record.default : {};
+  if (scope === 'default') return normalizedCollectionGridCardDesign(Object.keys(universal).length ? universal : {});
+  return normalizedCollectionGridCardDesign({ ...universal, ...(record[scope] || {}) });
+}
+
+function collectionGridCardDesignFromForm(form) {
+  const data = new FormData(form);
+  return normalizedCollectionGridCardDesign({
+    backgroundImage: data.get('backgroundImage'),
+    backgroundPositionX: data.get('backgroundPositionX'),
+    backgroundPositionY: data.get('backgroundPositionY'),
+    backgroundSizePercent: data.get('backgroundSizePercent'),
+    imageSizePercent: data.get('imageSizePercent'),
+    imagePositionX: data.get('imagePositionX'),
+    imagePositionY: data.get('imagePositionY')
+  });
+}
+
+function collectionGridCardBackgroundOptions(selected = '') {
+  return productVisualOptionsMarkup('background', selected).replace(
+    '<option value="">Use Default / Clean Showroom Background</option>',
+    '<option value="">No Background</option>'
+  );
+}
+
+function collectionGridCardPreviewProperties(design) {
+  const image = String(design.backgroundImage || '').replace(/["'()\\]/g, '');
+  const background = image ? `url('${image}')` : 'none';
+  const backgroundSize = Number(design.backgroundSizePercent) === 100 ? 'cover' : `${design.backgroundSizePercent}%`;
+  return `--grid-card-bg:${background};--grid-card-bg-position:${design.backgroundPositionX}% ${design.backgroundPositionY}%;--grid-card-bg-size:${backgroundSize};--grid-card-img-size:${design.imageSizePercent}%;--grid-card-img-x:${design.imagePositionX}%;--grid-card-img-y:${design.imagePositionY}%`;
+}
+
+function collectionGridCardSample(scope) {
+  return effectiveAdminProducts().find((product) => (
+    product.visible !== false
+    && product.cutoutImage
+    && validatePublishImagePath(product.cutoutImage)
+    && (scope === 'default' || (product.categories || []).includes(scope))
+  )) || null;
+}
+
+function collectionGridCardOverrideSummary(settings = adminLiveSettings?.globalDisplaySettings) {
+  const keys = collectionGridCardOverrideKeys(settings);
+  if (!keys.length) return 'Every collection follows the universal design. None have their own override.';
+  return `Collections with their own grid card design: ${keys.map((key) => collectionGridCardTitle(key)).join(', ')}.`;
+}
+
+function refreshCollectionGridCardControls(form) {
+  ['backgroundPositionX', 'backgroundPositionY', 'backgroundSizePercent', 'imageSizePercent', 'imagePositionX', 'imagePositionY'].forEach((name) => {
+    const input = form.elements.namedItem(name);
+    const output = form.querySelector(`[data-category-display-output="${CSS.escape(name)}"]`);
+    const number = form.querySelector(`[data-category-display-number="${CSS.escape(name)}"]`);
+    if (input && number) number.value = input.value;
+    if (input && output) output.textContent = `${input.value}%`;
+  });
+}
+
+function previewCollectionGridCardDesign(form) {
+  const preview = form?.querySelector('[data-collection-grid-card-preview]');
+  if (!preview) return;
+  const design = collectionGridCardDesignFromForm(form);
+  const scope = String(form.elements.namedItem('scope')?.value || 'default');
+  const sample = collectionGridCardSample(scope);
+  const image = sample?.cutoutImage || 'images/Sport Legends/Basketball/Kobe/KB1nobackground.png';
+  const title = sample?.title || 'Sample Standee';
+  preview.innerHTML = `<article class="category-card" style="${collectionGridCardPreviewProperties(design)}">
+    <span class="category-card-media"><img src="${escapeAdminHtml(image)}" alt="${escapeAdminHtml(title)} standee"></span>
+    <h3>${escapeAdminHtml(title)}</h3>
+  </article><p class="admin-note">Live preview of a collection grid card. Homepage Collection Cards and Product Showrooms stay separate.</p>`;
+}
+
+function markCollectionGridCardDirty(form) {
+  form.dataset.editorDirty = 'true';
+  const status = form.querySelector('[data-collection-grid-card-status]');
+  if (status) status.textContent = 'UNSAVED CHANGES';
+}
+
+async function saveCollectionGridCardDesign(form, { live = false, universalOnly = false } = {}) {
+  const scope = String(form.elements.namedItem('scope')?.value || 'default');
+  const allowed = scope === 'default' || collectionGridCardScopeChoices().some((category) => category.key === scope);
+  const status = form.querySelector('[data-collection-grid-card-status]');
+  if (!allowed) {
+    if (status) status.textContent = 'SAVE FAILED — WEBSITE NOT CHANGED. Choose All Collections — Universal or one Main Collection.';
+    return false;
+  }
+  if (status) status.textContent = live ? 'SAVING LIVE…' : 'SAVING DRAFT…';
+  let latest;
+  try {
+    latest = await fetchAuthoritativeAdminGlobal(['globalDisplaySettings']);
+    adminLiveSettings = latest.edits;
+    adminLiveRevision = latest.revision;
+    adminPotentiallyStale = false;
+  } catch (error) {
+    adminLastSaveError = error?.message || String(error);
+    if (status) status.textContent = `SAVE FAILED — WEBSITE NOT CHANGED. ${adminLastSaveError}`;
+    return false;
+  }
+  const latestGlobalDisplay = latest.edits?.globalDisplaySettings || {};
+  const baseCollectionGridCards = structuredClone(latestGlobalDisplay.collectionGridCards || {});
+  if (universalOnly && !collectionGridCardOverrideKeys({ collectionGridCards: baseCollectionGridCards }).length) {
+    if (status) status.textContent = 'Every collection already uses the universal design.';
+    return true;
+  }
+  const design = universalOnly && scope !== 'default'
+    ? normalizedCollectionGridCardDesign(baseCollectionGridCards.default || {})
+    : collectionGridCardDesignFromForm(form);
+  const operation = universalOnly
+    ? {
+      type: 'value', collectionKey: 'globalDisplaySettings', entryKey: 'collectionGridCards',
+      baseValue: baseCollectionGridCards, value: collectionGridCardsUniversalRecord(design)
+    }
+    : {
+      type: 'record', collectionKey: 'globalDisplaySettings', entryKey: 'collectionGridCards',
+      baseRecord: baseCollectionGridCards,
+      patch: scope === 'default' ? { default: design } : { [scope]: design }
+    };
+  const result = await saveAdminCollectionOperations([operation]);
+  if (!result.ok) {
+    if (status) status.textContent = `SAVE FAILED — WEBSITE NOT CHANGED. ${adminLastSaveError || 'The collection grid card design could not be saved.'}`;
+    return false;
+  }
+  form.dataset.editorDirty = 'false';
+  if (!live) {
+    if (status) status.textContent = universalOnly
+      ? 'DRAFT SAVED — PRIVATE. Collection overrides were removed. Choose Save Live to publish the universal design.'
+      : 'DRAFT SAVED — PRIVATE';
+    const message = status?.textContent || '';
+    if (universalOnly) {
+      renderCollectionGridCardDesignController();
+      const refreshed = document.querySelector('[data-collection-grid-card-status]');
+      if (refreshed) refreshed.textContent = message;
+    } else {
+      const summary = form.querySelector('[data-collection-grid-card-overrides]');
+      if (summary) summary.textContent = collectionGridCardOverrideSummary();
+    }
+    return true;
+  }
+  const published = await saveLiveChangeIds(['collectionGridCards:all'], 'Collection Grid Card Design', status, { workingStateCurrent: true });
+  if (!published) return false;
+  const message = status?.textContent || '';
+  renderCollectionGridCardDesignController();
+  const refreshed = document.querySelector('[data-collection-grid-card-status]');
+  if (refreshed && message) refreshed.textContent = message;
+  return true;
+}
+
+async function makeAllCollectionsUseUniversalGridCardDesign(form) {
+  const keys = collectionGridCardOverrideKeys();
+  const status = form.querySelector('[data-collection-grid-card-status]');
+  if (!keys.length) {
+    if (status) status.textContent = 'Every collection already uses the universal design.';
+    return false;
+  }
+  const names = keys.map((key) => collectionGridCardTitle(key)).join(', ');
+  if (!window.confirm(`Make every collection use the universal grid card design? This removes only these grid card overrides: ${names}. Product photos, titles, prices, showrooms, and homepage cards stay as they are. The change is saved as a private draft until you choose Save Live.`)) return false;
+  return saveCollectionGridCardDesign(form, { universalOnly: true });
+}
+
+function renderCollectionGridCardDesignController() {
+  const mount = document.getElementById('collectionGridCardDesignController');
+  if (!mount) return;
+  const previousScope = mount.querySelector('[data-collection-grid-card-form] [name="scope"]')?.value || 'default';
+  const choices = collectionGridCardScopeChoices();
+  const scope = choices.some((category) => category.key === previousScope) ? previousScope : 'default';
+  const design = collectionGridCardDesignForScope(scope);
+  mount.innerHTML = `<form data-collection-grid-card-form>
+    <div><h3>Collection Grid Card Design</h3><p class="admin-note">Choose <strong>All Collections — Universal</strong> for one grid-card look on every collection. A Main Collection uses that universal design automatically unless it has its own saved override. Homepage Collection Cards and Product Showrooms stay separate. 100% background zoom keeps the current cover fit.</p></div>
+    <div class="admin-collection-grid-card-workspace">
+      <aside data-collection-grid-card-preview></aside>
+      <div class="admin-collection-grid-card-controls">
+        <label>Apply design to<select name="scope"><option value="default" ${scope === 'default' ? 'selected' : ''}>All Collections — Universal</option>${choices.map((category) => `<option value="${escapeAdminHtml(category.key)}" ${category.key === scope ? 'selected' : ''}>${escapeAdminHtml(category.title)}</option>`).join('')}</select></label>
+        <label>Card Background<select name="backgroundImage" data-collection-grid-card-background-picker data-repository-file-kind="background">${collectionGridCardBackgroundOptions(design.backgroundImage)}</select></label>
+        <div class="admin-panel-actions"><button type="button" data-clear-collection-grid-card-background>No Background</button></div>
+        ${categoryDisplayRangeMarkup('backgroundPositionX', 'Background Left / Right', design.backgroundPositionX, 0, 100, '%')}
+        ${categoryDisplayRangeMarkup('backgroundPositionY', 'Background Up / Down', design.backgroundPositionY, 0, 100, '%')}
+        ${categoryDisplayRangeMarkup('backgroundSizePercent', 'Background Zoom', design.backgroundSizePercent, 50, 300, '%')}
+        ${categoryDisplayRangeMarkup('imageSizePercent', 'Standee / Image Size', design.imageSizePercent, 30, 140, '%')}
+        ${categoryDisplayRangeMarkup('imagePositionX', 'Standee Left / Right', design.imagePositionX, 0, 100, '%')}
+        ${categoryDisplayRangeMarkup('imagePositionY', 'Standee Up / Down', design.imagePositionY, 0, 100, '%')}
+        <div class="admin-panel-actions"><button type="button" data-center-collection-grid-card-background>Center Background</button><button type="button" data-center-collection-grid-card-standee>Center Standee</button><button type="button" data-reset-collection-grid-card>Reset Design</button></div>
+        <div class="admin-panel-actions"><button type="submit">Save Draft</button><button class="admin-button admin-button-primary" type="button" data-save-live-collection-grid-card>Save Live</button></div>
+        <button class="admin-button admin-button-primary" type="button" data-use-universal-collection-grid-card>Make All Collections Use the Universal Design</button>
+        <p class="admin-note" data-collection-grid-card-overrides>${escapeAdminHtml(collectionGridCardOverrideSummary())}</p>
+        <p class="admin-status" data-collection-grid-card-status>Changes stay private until you choose Save Live. Collections without an override follow the universal design automatically.</p>
+      </div>
+    </div>
+  </form>`;
+  const form = mount.querySelector('[data-collection-grid-card-form]');
+  attachRepositoryFilePickers(form);
+  previewCollectionGridCardDesign(form);
+  refreshCollectionGridCardControls(form);
+  form.addEventListener('input', (event) => {
+    syncCategoryDisplayControl(form, event.target);
+    refreshCollectionGridCardControls(form);
+    previewCollectionGridCardDesign(form);
+    markCollectionGridCardDirty(form);
+  });
+  form.addEventListener('change', (event) => {
+    if (event.target.name !== 'scope') markCollectionGridCardDirty(form);
+    previewCollectionGridCardDesign(form);
+  });
+  form.elements.namedItem('scope')?.addEventListener('change', () => renderCollectionGridCardDesignController());
+  form.addEventListener('submit', async (event) => { event.preventDefault(); await saveCollectionGridCardDesign(form); });
+  form.querySelector('[data-save-live-collection-grid-card]')?.addEventListener('click', () => saveCollectionGridCardDesign(form, { live: true }));
+  form.querySelector('[data-use-universal-collection-grid-card]')?.addEventListener('click', () => makeAllCollectionsUseUniversalGridCardDesign(form));
+  form.querySelector('[data-clear-collection-grid-card-background]')?.addEventListener('click', () => {
+    const background = form.elements.namedItem('backgroundImage');
+    if (background) background.value = '';
+    refreshRepositoryFilePicker(background);
+    previewCollectionGridCardDesign(form);
+    markCollectionGridCardDirty(form);
+  });
+  form.querySelector('[data-center-collection-grid-card-background]')?.addEventListener('click', () => {
+    setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
+    setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
+    refreshCollectionGridCardControls(form);
+    previewCollectionGridCardDesign(form);
+    markCollectionGridCardDirty(form);
+  });
+  form.querySelector('[data-center-collection-grid-card-standee]')?.addEventListener('click', () => {
+    setCategoryDisplayControlValue(form, 'imagePositionX', 50);
+    setCategoryDisplayControlValue(form, 'imagePositionY', 50);
+    refreshCollectionGridCardControls(form);
+    previewCollectionGridCardDesign(form);
+    markCollectionGridCardDirty(form);
+  });
+  form.querySelector('[data-reset-collection-grid-card]')?.addEventListener('click', () => {
+    const defaults = collectionGridCardDesignDefaults();
+    Object.entries(defaults).filter(([, value]) => typeof value === 'number').forEach(([name, value]) => setCategoryDisplayControlValue(form, name, value));
+    const background = form.elements.namedItem('backgroundImage');
+    if (background) background.value = defaults.backgroundImage;
+    refreshRepositoryFilePicker(background);
+    refreshCollectionGridCardControls(form);
+    previewCollectionGridCardDesign(form);
+    markCollectionGridCardDirty(form);
+  });
+}
+
 function productShowroomDesignDefaults() {
   return {
     backgroundImage: IMAGE_IMPORT_DEFAULT_BACKGROUND,
@@ -11831,9 +12181,10 @@ async function ensureAdminAreaLoaded(area, { force = false } = {}) {
     if (area === 'orders' && !adminCommerceLoaded) await refreshCommerceAdmin();
     if (area === 'custom-order-requests' && !adminCustomOrdersLoaded) await loadAdminCustomOrderRequests();
     if (area === 'settings') {
-      await ensureAdminWorkingCollections(['coupons', 'extraImages', 'globalDisplaySettings', 'priceSettings']);
+      await ensureAdminWorkingCollections(['categories', 'deletedCategories', 'coupons', 'extraImages', 'globalDisplaySettings', 'priceSettings']);
       setupPriceRules();
       setupAdminPaymentMethods();
+      renderCollectionGridCardDesignController();
       renderExtraImages();
       setupCoupons();
       if (!adminTestModeLoaded) await loadAdminTestMode();

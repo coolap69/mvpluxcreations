@@ -5037,11 +5037,99 @@ function refreshStorefrontCategoryFromNormalized(categoryKey) {
 function managedCategoryCardMarkup(product) {
   return `
     <article class="category-card" data-product-id="${product.slug}" data-admin-card-key="${product.slug}">
-      <img src="${product.cutoutImage}" alt="${product.title} standee">
+      <span class="category-card-media"><img src="${product.cutoutImage}" alt="${product.title} standee"></span>
       <h3>${product.title}</h3>
       <button type="button">Select Standee</button>
     </article>
   `;
+}
+
+function collectionGridCardDesignDefaults() {
+  return {
+    backgroundImage: 'images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg',
+    backgroundPositionX: 50,
+    backgroundPositionY: 50,
+    backgroundSizePercent: 100,
+    imageSizePercent: 100,
+    imagePositionX: 50,
+    imagePositionY: 50
+  };
+}
+
+function collectionGridCardNumber(value, fallback, minimum, maximum) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.min(maximum, Math.max(minimum, parsed)) : fallback;
+}
+
+function normalizedCollectionGridCardDesign(value = {}) {
+  const defaults = collectionGridCardDesignDefaults();
+  const requested = Object.prototype.hasOwnProperty.call(value, 'backgroundImage')
+    ? String(value.backgroundImage ?? '').trim()
+    : defaults.backgroundImage;
+  const safeBackground = !requested || (/^images\/[A-Za-z0-9_./ '\-]+\.(?:png|jpe?g|webp|gif)$/i.test(requested) && !requested.includes('..') && !requested.includes('\\'))
+    ? requested
+    : defaults.backgroundImage;
+  return {
+    backgroundImage: safeBackground,
+    backgroundPositionX: collectionGridCardNumber(value.backgroundPositionX, defaults.backgroundPositionX, 0, 100),
+    backgroundPositionY: collectionGridCardNumber(value.backgroundPositionY, defaults.backgroundPositionY, 0, 100),
+    backgroundSizePercent: collectionGridCardNumber(value.backgroundSizePercent, defaults.backgroundSizePercent, 50, 300),
+    imageSizePercent: collectionGridCardNumber(value.imageSizePercent, defaults.imageSizePercent, 30, 140),
+    imagePositionX: collectionGridCardNumber(value.imagePositionX, defaults.imagePositionX, 0, 100),
+    imagePositionY: collectionGridCardNumber(value.imagePositionY, defaults.imagePositionY, 0, 100)
+  };
+}
+
+function collectionGridCardSettings(globalDisplaySettings = getAdminGlobalDisplaySettings()) {
+  const source = globalDisplaySettings?.collectionGridCards;
+  return source && typeof source === 'object' && !Array.isArray(source) ? source : {};
+}
+
+function resolveCollectionGridCardDesign(categoryKey = '', globalDisplaySettings = getAdminGlobalDisplaySettings()) {
+  const settings = collectionGridCardSettings(globalDisplaySettings);
+  const universal = settings.default && typeof settings.default === 'object' && !Array.isArray(settings.default)
+    ? settings.default
+    : null;
+  const override = categoryKey && categoryKey !== 'default' && settings[categoryKey] && typeof settings[categoryKey] === 'object' && !Array.isArray(settings[categoryKey])
+    ? settings[categoryKey]
+    : null;
+  if (!universal && !override) return null;
+  return normalizedCollectionGridCardDesign({ ...(universal || {}), ...(override || {}) });
+}
+
+function collectionGridCardCustomProperties(design) {
+  if (!design) return null;
+  const image = String(design.backgroundImage || '').replaceAll('"', '\\"');
+  return {
+    '--grid-card-bg': image ? `url("${image}")` : 'none',
+    '--grid-card-bg-position': `${design.backgroundPositionX}% ${design.backgroundPositionY}%`,
+    '--grid-card-bg-size': Number(design.backgroundSizePercent) === 100 ? 'cover' : `${design.backgroundSizePercent}%`,
+    '--grid-card-img-size': `${design.imageSizePercent}%`,
+    '--grid-card-img-x': `${design.imagePositionX}%`,
+    '--grid-card-img-y': `${design.imagePositionY}%`
+  };
+}
+
+function applyCollectionGridCardDesignToElement(element, categoryKey = '', globalDisplaySettings = getAdminGlobalDisplaySettings()) {
+  if (!element?.style) return null;
+  const properties = collectionGridCardCustomProperties(resolveCollectionGridCardDesign(categoryKey, globalDisplaySettings));
+  ['--grid-card-bg', '--grid-card-bg-position', '--grid-card-bg-size', '--grid-card-img-size', '--grid-card-img-x', '--grid-card-img-y'].forEach((name) => {
+    if (!properties) element.style.removeProperty(name);
+    else element.style.setProperty(name, properties[name]);
+  });
+  return properties;
+}
+
+function applyVisibleCollectionGridCardDesign() {
+  const pageKey = getCurrentProductCategory();
+  document.querySelectorAll('.category-grid, .sports-player-grid, .category-card, .sports-player-card').forEach((element) => {
+    applyCollectionGridCardDesignToElement(element, pageKey);
+  });
+  document.querySelectorAll('.standee-related-grid, .standee-related-card').forEach((element) => {
+    const onDetail = Boolean(element.closest('#standeeDetailRoot'));
+    const detailKey = onDetail ? productMainCollection(window.currentStandeeProduct)?.key || pageKey : pageKey;
+    applyCollectionGridCardDesignToElement(element, detailKey);
+  });
 }
 
 function visibleCategoryChildGroups(masterKey) {
@@ -5254,7 +5342,7 @@ function categoryCollectionTitle(value, prefix = 'More') {
 
 function categoryDiscoveryCardMarkup(product) {
   return `<a class="standee-related-card" href="standee.html?item=${encodeURIComponent(product.slug)}" data-related-product-slug="${escapeHtml(product.slug)}">
-    <img src="${escapeHtml(product.cutoutImage || product.image || '')}" alt="${escapeHtml(product.title || product.slug)}">
+    <span class="category-card-media"><img src="${escapeHtml(product.cutoutImage || product.image || '')}" alt="${escapeHtml(product.title || product.slug)}"></span>
     <strong>${escapeHtml(product.title || product.slug)}</strong>
     <span>View Product</span>
   </a>`;
@@ -5364,7 +5452,7 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
     }
     grid.innerHTML = displayedProducts.map((product) => `
       <article class="category-card sports-player-card" data-sports-player="${product.slug}" data-product-id="${product.slug}" data-admin-card-key="${product.slug}">
-        <img src="${product.cutoutImage}" alt="${product.title} standee">
+        <span class="category-card-media"><img src="${product.cutoutImage}" alt="${product.title} standee"></span>
         <h3>${product.title}</h3>
         <button type="button" onclick="selectSportsStandee('${product.slug}')">Select Standee</button>
       </article>
@@ -5377,6 +5465,7 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
     } else if (groupState.activeChild) {
       showSportsSubcollectionWithoutProduct(groupState.activeChild);
     }
+    applyVisibleCollectionGridCardDesign();
     return;
   }
 
@@ -5394,6 +5483,7 @@ function renderManagedCategoryPageProducts(selectedProductSlug = '') {
     preferredImage: groupRepresentativeImage,
     selectedProduct: showroomProducts.find((product) => product.slug === currentSlug) || null
   });
+  applyVisibleCollectionGridCardDesign();
 }
 
 function renderGenericCategoryOptions(state, options) {
@@ -5759,7 +5849,7 @@ function relatedProductDiscoveryMarkup(product) {
   return `<section class="standee-related-products" aria-label="Related products">
     ${groups.map((group) => `<div><h2>${escapeHtml(group.title)}</h2><div class="standee-related-grid">${group.products.map((related) => `
       <a class="standee-related-card" href="standee.html?item=${encodeURIComponent(related.slug)}" data-standee-detail-product="${escapeHtml(related.slug)}">
-        <img src="${escapeHtml(related.cutoutImage || related.image || '')}" alt="${escapeHtml(related.title || related.slug)}">
+        <span class="category-card-media"><img src="${escapeHtml(related.cutoutImage || related.image || '')}" alt="${escapeHtml(related.title || related.slug)}"></span>
         <strong>${escapeHtml(related.title || related.slug)}</strong>
         <span>View Product</span>
       </a>`).join('')}</div></div>`).join('')}
@@ -5900,6 +5990,7 @@ function renderStandeeDetailPage() {
   bindUniversalSizeBuilderEvents();
   bindStandeeDetailNavigation();
   updateBuilderOriginalDisplay(root.querySelector('.size-builder'));
+  applyVisibleCollectionGridCardDesign();
 }
 
 function bindCategoryStandeeCards() {
@@ -9867,6 +9958,7 @@ document.addEventListener('DOMContentLoaded', async function () {
   } else {
     refreshCategoryShowroomPricing();
   }
+  applyVisibleCollectionGridCardDesign();
   ensureProductAdminSlugs();
   scrollToSelectedStandeeHash();
   bindSportsShowroomClicks();

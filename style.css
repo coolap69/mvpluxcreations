@@ -4958,7 +4958,7 @@ body .auth-card .password-field input {
   scroll-snap-align: start !important;
 }
 
-.sports-player-grid .category-card img {
+.sports-player-grid .category-card-media {
   height: var(--player-carousel-image-height, 320px) !important;
 }
 
@@ -4985,13 +4985,36 @@ body .auth-card .password-field input {
   font-weight: 900 !important;
 }
 
-.category-card img {
+.category-card-media {
+  position: relative !important;
+  display: block !important;
   width: 100% !important;
   height: 340px !important;
-  object-fit: contain !important;
+  overflow: hidden !important;
   border-radius: 12px !important;
-  background: url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg") center center / cover no-repeat #050505 !important;
   border: 1px solid rgba(244,208,111,0.35) !important;
+  background-color: #050505 !important;
+  background-image: var(--grid-card-bg, url("images/CardBackgrounds/FanBackgrounds-top-favorite-stage-scifi.jpg")) !important;
+  background-position: var(--grid-card-bg-position, center center) !important;
+  background-size: var(--grid-card-bg-size, cover) !important;
+  background-repeat: no-repeat !important;
+  cursor: pointer !important;
+}
+
+.category-card img {
+  position: absolute !important;
+  left: var(--grid-card-img-x, 50%) !important;
+  top: var(--grid-card-img-y, 50%) !important;
+  width: var(--grid-card-img-size, 100%) !important;
+  height: var(--grid-card-img-size, 100%) !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  object-position: center center !important;
+  transform: translate(-50%, -50%) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
   cursor: pointer !important;
 }
 
@@ -5017,10 +5040,15 @@ body .auth-card .password-field input {
     min-width: 0 !important;
   }
 
-  .category-grid .category-card img {
-    width: 100% !important;
+  .category-grid .category-card-media {
     height: 300px !important;
+  }
+
+  .category-grid .category-card img {
+    width: var(--grid-card-img-size, 100%) !important;
+    height: var(--grid-card-img-size, 100%) !important;
     object-fit: contain !important;
+    object-position: center center !important;
   }
 }
 
@@ -7263,7 +7291,8 @@ button[aria-label="Add to cart"]::before {
 .standee-related-products h2 { margin: 0 0 12px; }
 .standee-related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 210px)); gap: 14px; }
 .standee-related-card { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid rgba(212,175,55,.28); border-radius: 12px; background: rgba(10,10,10,.88); color: inherit; text-decoration: none; }
-.standee-related-card img { width: 100%; height: 160px; object-fit: contain; border-radius: 9px; background: rgba(255,255,255,.04); }
+.standee-related-card .category-card-media { height: 160px !important; border: 0 !important; border-radius: 9px !important; background-color: rgba(255,255,255,.04) !important; background-image: var(--grid-card-bg, none) !important; background-position: var(--grid-card-bg-position, center center) !important; background-size: var(--grid-card-bg-size, cover) !important; background-repeat: no-repeat !important; }
+.standee-related-card img { position: absolute; left: var(--grid-card-img-x, 50%); top: var(--grid-card-img-y, 50%); width: var(--grid-card-img-size, 100%); height: var(--grid-card-img-size, 100%); max-width: none; object-fit: contain; object-position: center center; transform: translate(-50%, -50%); border-radius: 0; background: none; }
 .standee-related-card span { color: #d4af37; font-weight: 850; }
 @media (max-width: 980px) {
   .admin-category-card-summary { grid-template-columns: auto 80px 1fr; }
@@ -9272,6 +9301,51 @@ button[aria-label="Add to cart"]::before {
   }
 
   .admin-shared-product-showroom-workspace > aside {
+    position: static;
+  }
+}
+
+.admin-collection-grid-card-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, .8fr) minmax(420px, 1.2fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-collection-grid-card-workspace > aside {
+  position: sticky;
+  top: 86px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-collection-grid-card-workspace > aside .category-card {
+  max-width: 360px;
+}
+
+.admin-collection-grid-card-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-collection-grid-card-controls > :first-child,
+.admin-collection-grid-card-controls > :nth-child(2),
+.admin-collection-grid-card-controls > .admin-panel-actions,
+.admin-collection-grid-card-controls > .admin-status,
+.admin-collection-grid-card-controls > .admin-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .admin-collection-grid-card-workspace,
+  .admin-collection-grid-card-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-collection-grid-card-workspace > aside {
     position: static;
   }
 }

@@ -218,6 +218,8 @@ export function normalizeDisplaySettings(value = {}) {
   if (Object.keys(sectionLayouts).length) normalized.sectionLayouts = clone(sectionLayouts);
   const productShowrooms = asObject(source.productShowrooms);
   if (Object.keys(productShowrooms).length) normalized.productShowrooms = clone(productShowrooms);
+  const collectionGridCards = asObject(source.collectionGridCards);
+  if (Object.keys(collectionGridCards).length) normalized.collectionGridCards = clone(collectionGridCards);
   const subcollectionCards = asObject(source.subcollectionCards);
   if (Object.keys(subcollectionCards).length) normalized.subcollectionCards = clone(subcollectionCards);
   return normalized;
