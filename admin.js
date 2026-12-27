@@ -715,7 +715,7 @@ async function saveAdminProductFieldPatch(slug, patch, baseRecord, form = null, 
     };
     const utils = await adminStateUtilsPromise;
     const analysis = utils.analyzeRecordPatch(baseRecord || {}, latestRecord, patch);
-    adminLiveSettings = latest.edits;
+    updateAdminLiveSettings(latest.edits);
     adminLiveRevision = latest.revision;
     adminPotentiallyStale = false;
     if (!force && !analysis.canRebase) {
@@ -739,7 +739,7 @@ async function saveAdminProductFieldPatch(slug, patch, baseRecord, form = null, 
           ...(refreshed.edits.products?.[slug] || {})
         };
         const conflict = utils.analyzeRecordPatch(latestRecord, refreshedRecord, patch);
-        adminLiveSettings = refreshed.edits;
+        updateAdminLiveSettings(refreshed.edits);
         adminLiveRevision = refreshed.revision;
         refreshUntouchedProductFormFields(form, refreshedRecord);
         setProductSaveState(form, 'Conflict — review required', 'conflict');
@@ -776,7 +776,7 @@ async function saveAdminProductFieldPatches(recordPatches, baseRecords = {}) {
       if (!analysis.canRebase) conflicts.push(`${slug}: ${analysis.conflictingFields.join(', ')}`);
       products = utils.applyRecordPatch(products, slug, patch);
     });
-    adminLiveSettings = latest.edits;
+    updateAdminLiveSettings(latest.edits);
     adminLiveRevision = latest.revision;
     if (conflicts.length) {
       setStatus(`Conflict — review required. ${conflicts.join('; ')}`);
@@ -796,7 +796,7 @@ async function saveAdminProductFieldPatches(recordPatches, baseRecords = {}) {
     if (String(error?.code || '') === '40001' || String(error?.message || '').includes('Admin state changed')) {
       try {
         const refreshed = await fetchAuthoritativeAdminGlobal(['products', 'customProducts']);
-        adminLiveSettings = refreshed.edits;
+        updateAdminLiveSettings(refreshed.edits);
         adminLiveRevision = refreshed.revision;
       } catch (_reloadError) { /* Keep the original conflict as the reported failure. */ }
       setStatus('Conflict — review required. Another Admin tab changed product ordering; reload before trying again.');
@@ -944,7 +944,7 @@ async function saveAdminCollectionOperations(operations) {
       if (String(error?.code || '') === '40001' || String(error?.message || '').includes('Admin state changed')) {
         try {
           const refreshed = await fetchAuthoritativeAdminGlobal(collectionKeys);
-          adminLiveSettings = refreshed.edits;
+          updateAdminLiveSettings(refreshed.edits);
           adminLiveRevision = refreshed.revision;
         } catch (_reloadError) { /* Preserve the original conflict. */ }
         setStatus('Conflict — review required. Another Admin tab saved newer changes; reload and review before saving again.');
@@ -1009,7 +1009,7 @@ async function saveAdminSettingsLive(patch) {
         !utils.valuesEqual(baseSettings[key], latest.edits[key])
         && !utils.valuesEqual(patch[key], latest.edits[key])
       ));
-      adminLiveSettings = latest.edits;
+      updateAdminLiveSettings(latest.edits);
       adminLiveRevision = latest.revision;
       adminPotentiallyStale = false;
       if (conflictingKeys.length) {
@@ -1031,7 +1031,7 @@ async function saveAdminSettingsLive(patch) {
       if (String(error?.code || '') === '40001' || String(error?.message || '').includes('Admin state changed')) {
         try {
           const refreshed = await fetchAuthoritativeAdminGlobal(patchKeys);
-          adminLiveSettings = refreshed.edits;
+          updateAdminLiveSettings(refreshed.edits);
           adminLiveRevision = refreshed.revision;
         } catch (_reloadError) { /* Keep the original conflict as the reported failure. */ }
       }
@@ -2381,7 +2381,7 @@ async function savePublicLiveSnapshot(snapshot, label, statusTarget = null, { on
         title: String(label || 'Admin live content').slice(0, 120),
         snapshot,
         expectedRevision: adminLiveRevision,
-        expectedLiveRevision: Number(adminLiveSettings?.liveContentRevision) || 0
+        expectedLiveRevision: Number(adminLiveSettings?.liveContentRevision ?? adminPublishedSettingsDocument?.liveRevision) || 0
       });
     } catch (error) {
       if (error?.code !== 'ADMIN_SAVE_LIVE_TIMEOUT') throw error;
@@ -9633,7 +9633,7 @@ async function saveCollectionGridCardDesign(form, { live = false, universalOnly 
   let latest;
   try {
     latest = await fetchAuthoritativeAdminGlobal(['globalDisplaySettings']);
-    adminLiveSettings = latest.edits;
+    updateAdminLiveSettings(latest.edits);
     adminLiveRevision = latest.revision;
     adminPotentiallyStale = false;
   } catch (error) {
@@ -9862,7 +9862,7 @@ async function saveSharedProductShowroomDesign(form, { live = false } = {}) {
   let latest;
   try {
     latest = await fetchAuthoritativeAdminGlobal(['globalDisplaySettings']);
-    adminLiveSettings = latest.edits;
+    updateAdminLiveSettings(latest.edits);
     adminLiveRevision = latest.revision;
     adminPotentiallyStale = false;
   } catch (error) {
