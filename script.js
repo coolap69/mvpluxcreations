@@ -4254,6 +4254,7 @@ function productShowroomDesignDefaults() {
     backgroundWidthPercent: 100,
     backgroundHeightPercent: 100,
     stageHeightPx: 560,
+    stageWidthPx: 420,
     standeeSizePercent: 88,
     standeeLeftPercent: 50,
     standeeVerticalPercent: 5
@@ -4282,6 +4283,7 @@ function normalizedProductShowroomDesign(value = {}) {
     backgroundWidthPercent: number('backgroundWidthPercent', 50, 300),
     backgroundHeightPercent: number('backgroundHeightPercent', 50, 300),
     stageHeightPx: number('stageHeightPx', 320, 820),
+    stageWidthPx: number('stageWidthPx', 280, 620),
     standeeSizePercent: number('standeeSizePercent', 30, 140),
     standeeLeftPercent: normalizedStandeeLeft,
     standeeVerticalPercent: number('standeeVerticalPercent', -20, 60)
@@ -4313,14 +4315,21 @@ function applyProductShowroomDesign(stage, product = {}, categoryKey = getCurren
   const design = resolveSharedProductShowroomDesign(product, categoryKey);
   const width = design.backgroundWidthPercent * design.backgroundSizePercent / 100;
   const height = design.backgroundHeightPercent * design.backgroundSizePercent / 100;
+  const backgroundPosition = product.stageBackgroundPosition || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
   stage.style.backgroundImage = `url('${design.backgroundImage}')`;
-  stage.style.backgroundPosition = product.stageBackgroundPosition || `${design.backgroundPositionX}% ${design.backgroundPositionY}%`;
+  stage.style.backgroundPosition = backgroundPosition;
   stage.style.backgroundSize = `${width}% ${height}%`;
+  stage.style.backgroundRepeat = 'no-repeat';
   stage.style.minHeight = `${design.stageHeightPx}px`;
   stage.style.setProperty('--showroom-stage-height', `${design.stageHeightPx}px`);
+  stage.style.setProperty('--showroom-stage-width', `${design.stageWidthPx}px`);
+  stage.style.setProperty('--showroom-bg-position', backgroundPosition);
+  stage.style.setProperty('--showroom-bg-width', `${width}%`);
+  stage.style.setProperty('--showroom-bg-height', `${height}%`);
   stage.style.setProperty('--showroom-image-height', `${design.standeeSizePercent}%`);
   stage.style.setProperty('--showroom-image-left', `${design.standeeLeftPercent}%`);
   stage.style.setProperty('--showroom-image-bottom', `${design.standeeVerticalPercent}%`);
+  stage.closest?.('.sports-showroom, .generic-showroom')?.style.setProperty('--showroom-stage-width', `${design.stageWidthPx}px`);
   return design;
 }
 
@@ -5672,13 +5681,17 @@ function setupGenericCategoryShowroom({ rebuild = false, selectedSlug = '', pref
   showroom.dataset.categoryBackgroundImages = JSON.stringify(backgroundImages.map((image) => image.getAttribute('src') || '').filter(Boolean));
   showroom.setAttribute('aria-label', 'Selected category standee');
   showroom.innerHTML = `
-    <div class="category-featured-art generic-main-stage" style="background-image: url('${getGenericCategoryFallbackStage()}');">
-      <img class="generic-main-image product-cutout" src="${firstImage}" alt="${firstTitle} preview">
+    <div class="showroom-stage-column">
+      <div class="category-featured-art generic-main-stage" style="background-image: url('${getGenericCategoryFallbackStage()}');">
+        <img class="generic-main-image product-cutout" src="${firstImage}" alt="${firstTitle} preview">
+      </div>
+      <div class="showroom-selected-caption">
+        <span class="category-kicker">Selected Standee</span>
+        <h2 class="generic-selected-name">${firstTitle}</h2>
+        <p class="generic-selected-description">Pick any card below, then choose the image option you want to preview.</p>
+      </div>
     </div>
     <div class="category-featured-info generic-selected-panel showroom-purchase-card">
-      <span class="category-kicker">Selected Standee</span>
-      <h2 class="generic-selected-name">${firstTitle}</h2>
-      <p class="generic-selected-description">Pick any card below, then choose the image option you want to preview.</p>
       <div class="category-fact-grid generic-selected-facts">
         <span>Original size varies</span>
         <span>Preview choices below</span>

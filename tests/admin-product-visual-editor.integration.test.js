@@ -186,7 +186,7 @@ Deno.test('Product Editor exposes direct alternate-image attachment without crea
 
 Deno.test('Shared Product Showroom controller uses normalized global settings and preserves Product ownership', () => {
   const controller = sourceRange(adminSource, 'function productShowroomDesignDefaults', '\n\nfunction renderAdminProducts');
-  for (const text of ['Shared Product Showroom Design', 'All Products — Global Default', 'Stage Height', 'Background Width', 'Background Height', 'Background Left / Right', 'Background Up / Down', 'Overall Background Zoom', 'Standee Size', 'Standee Left / Right', 'Standee Up / Down', 'Center Standee', 'Save Draft', 'Save Live']) {
+  for (const text of ['Shared Product Showroom Design', 'All Products — Global Default', 'Stage Height', 'Stage Width', 'Background Width', 'Background Height', 'Background Left / Right', 'Background Up / Down', 'Overall Background Zoom', 'Standee Size', 'Standee Left / Right', 'Standee Up / Down', 'Center Standee', 'Save Draft', 'Save Live']) {
     assert(controller.includes(text), `missing Shared Product Showroom control ${text}`);
   }
   assert(!controller.includes('Apply Shared Design') && !controller.includes('data-make-products-use-shared-showroom'), 'Shared Product Showroom Design must use one global Save Live button instead of a separate Apply Shared Design action');
@@ -266,7 +266,7 @@ Deno.test('Product showroom inheritance is Product override then Main Collection
   };
   const runtime = new Function('getCurrentProductCategory', 'getAdminGlobalDisplaySettings', `${helpers}\nreturn { resolveSharedProductShowroomDesign, applyProductShowroomDesign };`)(() => 'movie-characters', () => settings);
   const inherited = runtime.resolveSharedProductShowroomDesign({ categories: ['movie-characters'] }, 'movie-characters', settings);
-  assert(inherited.backgroundImage === 'images/movies.jpg' && inherited.backgroundWidthPercent === 110 && inherited.backgroundHeightPercent === 145 && inherited.stageHeightPx === 620 && inherited.standeeSizePercent === 92 && inherited.standeeLeftPercent === 48, 'Main Collection shared design must inherit unspecified global values including standee placement');
+  assert(inherited.backgroundImage === 'images/movies.jpg' && inherited.backgroundWidthPercent === 110 && inherited.backgroundHeightPercent === 145 && inherited.stageHeightPx === 620 && inherited.stageWidthPx === 420 && inherited.standeeSizePercent === 92 && inherited.standeeLeftPercent === 48, 'Main Collection shared design must inherit unspecified global values including standee placement and default stage width');
   const legacyCenteredOffset = runtime.resolveSharedProductShowroomDesign({ displayOverrides: { standeeLeftPercent: -2 } }, 'movie-characters', settings);
   assert(legacyCenteredOffset.standeeLeftPercent === 48, 'legacy negative center offsets must become absolute showroom positions instead of being clamped to the far-left edge');
   const custom = runtime.resolveSharedProductShowroomDesign({ backgroundImage: 'images/captain-custom.jpg' }, 'movie-characters', settings);
@@ -274,8 +274,9 @@ Deno.test('Product showroom inheritance is Product override then Main Collection
   const style = { setProperty(name, value) { this[name] = value; } };
   const stage = { style };
   runtime.applyProductShowroomDesign(stage, {}, 'movie-characters');
-  assert(style.backgroundImage === "url('images/movies.jpg')" && style.backgroundPosition === '45% 55%' && style.backgroundSize === '115.5% 152.25%' && style.minHeight === '620px', 'fresh showroom DOM must reconstruct the shared image, X/Y, independent width/height, zoom, and stage height');
-  assert(style['--showroom-image-height'] === '92%' && style['--showroom-image-left'] === '48%' && style['--showroom-image-bottom'] === '7%', 'fresh showroom DOM must reconstruct shared standee size and X/Y placement');
+  assert(style.backgroundImage === "url('images/movies.jpg')" && style.backgroundPosition === '45% 55%' && style.backgroundSize === '115.5% 152.25%' && style.backgroundRepeat === 'no-repeat' && style.minHeight === '620px', 'fresh showroom DOM must reconstruct the shared image, X/Y, independent width/height, zoom, and stage height');
+  assert(style['--showroom-bg-position'] === '45% 55%' && style['--showroom-bg-width'] === '115.5%' && style['--showroom-bg-height'] === '152.25%', 'fresh showroom DOM must write the CSS background variables that the storefront stage actually paints');
+  assert(style['--showroom-stage-width'] === '420px' && style['--showroom-image-height'] === '92%' && style['--showroom-image-left'] === '48%' && style['--showroom-image-bottom'] === '7%', 'fresh showroom DOM must reconstruct shared stage width and standee size and X/Y placement');
 });
 
 Deno.test('showroom height formatting accepts saved feet and inches text', () => {
