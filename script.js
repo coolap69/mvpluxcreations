@@ -4614,6 +4614,7 @@ function bindSportsShowroomClicks() {
 
   document.addEventListener('click', (event) => {
     if (event.target.closest?.('.admin-anywhere-toolbar')) return;
+    if (document.body.classList.contains('admin-anywhere-on') && event.target.closest?.('img.admin-editable-image, .category-card img, .sports-player-card img')) return;
     const sportJump = event.target.closest?.('[data-sport-jump]');
     if (sportJump) {
       event.preventDefault();
@@ -5788,6 +5789,11 @@ function setupGenericCategoryShowroom({ rebuild = false, selectedSlug = '', pref
       showroom.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     card.querySelector('img')?.addEventListener('click', (event) => {
+      if (document.body.classList.contains('admin-anywhere-on')) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       event.preventDefault();
       selectCard(card);
       showroom.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -9499,9 +9505,13 @@ function handleInlineAdminImageSelect(event) {
   if (!document.body.classList.contains('admin-anywhere-on')) return;
   if (event.target.closest?.('.admin-anywhere-toolbar, #adminImageResizeHandle')) return;
   const image = event.target.closest?.('img.admin-editable-image');
-  if (!image) return;
+  const imageLink = event.target.closest?.('a.product-image-link');
+  const editableInLink = imageLink?.querySelector?.('img.admin-editable-image');
+  if (!image && !editableInLink) return;
 
-  selectInlineAdminImage(image);
+  selectInlineAdminImage(image || editableInLink);
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 function fileToSmallDataUrl(file) {
