@@ -151,13 +151,14 @@ Deno.test('switching modes waits for in-flight normalized saves before reloading
   const displayFlush = source.slice(source.indexOf('async function flushInlineOwnedDisplaySaves'), source.indexOf('function inlineAdminKey'));
   assert(source.includes('const inlineOwnedFieldSaves = new Map()') && source.includes('const inlineOwnedDisplaySaves = new Map()'), 'owned saves must remain tracked after their debounce timer fires');
   assert(fieldFlush.indexOf('await Promise.all([...inlineOwnedFieldSaves.values()])') < fieldFlush.indexOf('if (!inlineOwnedFieldTimers.size) return true'), 'text save flush must await an in-flight Supabase write before allowing view navigation');
-  assert(displayFlush.indexOf('await Promise.all([...inlineOwnedDisplaySaves.values()])') < displayFlush.indexOf('if (!inlineOwnedDisplayTimers.size) return true'), 'visual save flush must await an in-flight Supabase write before allowing view navigation');
+  assert(displayFlush.indexOf('await Promise.all([...inlineOwnedDisplaySaves.values()])') < displayFlush.indexOf('if (!inlineOwnedDisplayTimers.size)'), 'visual save flush must await an in-flight Supabase write before allowing view navigation');
+  assert(displayFlush.includes('saveInlineAdminProductTransformsPrivately()'), 'view navigation must batch any local product placement tweaks in one private save');
 });
 
 Deno.test('Admin view labels distinguish private drafts from the published customer website', async () => {
   const source = await Deno.readTextFile(new URL('../script.js', import.meta.url));
   const labels = source.slice(source.indexOf('function renderAdminViewModeLabel'), source.indexOf('async function toggleCurrentPageAdminMode'));
-  assert(labels.includes('Edit Mode — changes save privately'), 'Edit Mode must identify private saving');
+  assert(labels.includes('Edit Mode — Save Live publishes changes'), 'Edit Mode must identify that Save Live publishes changes');
   assert(labels.includes('Previewing Saved Draft — not live'), 'Preview mode must identify the saved draft as not live');
   assert(labels.includes('Customer View — published website'), 'Published mode must identify the actual customer version');
 });

@@ -2567,7 +2567,7 @@ function updateAdminModeToggleButtons() {
 
 async function setAdminViewMode(mode) {
   if (!['edit', 'preview', 'published'].includes(mode)) return;
-  if (!await flushInlineOwnedFieldSaves() || !await flushInlineOwnedDisplaySaves()) {
+  if (!await flushInlineOwnedFieldSaves() || !await flushInlineOwnedDisplaySaves() || !await saveInlineAdminProductTransformsPrivately()) {
     showSiteMessage('View unchanged because a product or category edit could not be saved.', 'error');
     return;
   }
@@ -2589,7 +2589,7 @@ function renderAdminViewModeLabel() {
   if (!adminArchitectureViewModesEnabled() || localStorage.getItem('mvpluxIsAdminApproved') !== 'true') return;
   const mode = getAdminViewMode();
   const labels = {
-    edit: 'Edit Mode — changes save privately',
+    edit: 'Edit Mode — Save Live publishes changes',
     preview: 'Previewing Saved Draft — not live',
     published: 'Customer View — published website'
   };
@@ -5143,6 +5143,51 @@ function applyCollectionGridCardDesignToElement(element, categoryKey = '', globa
   return properties;
 }
 
+function normalizedProductImageTransform(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const transform = {
+    x: safeAdminImageNumber(value.x, 0, -140, 140),
+    y: safeAdminImageNumber(value.y, 0, -140, 140),
+    scale: safeAdminImageNumber(value.scale, 1, 0.45, 2.1),
+    rotate: safeAdminImageNumber(value.rotate, 0, -28, 28)
+  };
+  if (transform.x === 0 && transform.y === 0 && transform.scale === 1 && transform.rotate === 0) return null;
+  return transform;
+}
+
+function collectionGridCardProductSlug(card) {
+  return String(card?.dataset?.productId || card?.dataset?.relatedProductSlug || card?.dataset?.standeeDetailProduct || '').trim();
+}
+
+function applyProductImageTransformToImage(image, transform) {
+  if (!image?.style) return null;
+  const normalized = normalizedProductImageTransform(transform);
+  image.classList.add('grid-card-standee-transform');
+  image.style.setProperty('--admin-base-transform', 'translate(-50%, -50%)');
+  image.style.setProperty('--admin-x', `${normalized?.x || 0}px`);
+  image.style.setProperty('--admin-y', `${normalized?.y || 0}px`);
+  image.style.setProperty('--admin-scale', String(normalized?.scale || 1));
+  image.style.setProperty('--admin-rotate', `${normalized?.rotate || 0}deg`);
+  return normalized;
+}
+
+function resolvedCollectionGridCardProductTransform(slug) {
+  if (!slug) return null;
+  if (typeof inlineAdminDirtyProductTransforms !== 'undefined' && inlineAdminDirtyProductTransforms.has(slug)) {
+    return inlineAdminDirtyProductTransforms.get(slug);
+  }
+  return getManagedProductBySlug(slug)?.displayOverrides?.imageTransform || null;
+}
+
+function applyVisibleCollectionGridCardProductTransforms() {
+  document.querySelectorAll('.category-card[data-product-id], .standee-related-card').forEach((card) => {
+    const slug = collectionGridCardProductSlug(card);
+    const image = card.querySelector('.category-card-media img') || card.querySelector('img');
+    if (!slug || !image) return;
+    applyProductImageTransformToImage(image, resolvedCollectionGridCardProductTransform(slug));
+  });
+}
+
 function applyVisibleCollectionGridCardDesign() {
   const pageKey = getCurrentProductCategory();
   document.querySelectorAll('.category-grid, .sports-player-grid, .category-card, .sports-player-card').forEach((element) => {
@@ -5153,6 +5198,7 @@ function applyVisibleCollectionGridCardDesign() {
     const detailKey = onDetail ? productMainCollection(window.currentStandeeProduct)?.key || pageKey : pageKey;
     applyCollectionGridCardDesignToElement(element, detailKey);
   });
+  applyVisibleCollectionGridCardProductTransforms();
 }
 
 function visibleCategoryChildGroups(masterKey) {
@@ -6546,6 +6592,8 @@ let inlineAdminUndoStack = [];
 let inlineAdminRedoStack = [];
 let inlineAdminDirty = false;
 let inlineAdminHasUnsavedLocalChanges = false;
+const inlineAdminDirtyProductTransforms = new Map();
+let inlineAdminSaveLiveInFlight = null;
 let inlineAdminLastToolbarAction = { action: '', time: 0 };
 let inlineAdminResizeActive = false;
 let inlineAdminLiveEdits = null;
@@ -6751,6 +6799,13 @@ function getProductCardTextAdminKey(element) {
 }
 
 function inlineAdminProductSlugForElement(element) {
+  const gridCard = element?.closest?.('.category-card[data-product-id]');
+  if (gridCard?.dataset?.productId) return gridCard.dataset.productId;
+  const relatedCard = element?.closest?.('.standee-related-card');
+  if (relatedCard) {
+    const relatedSlug = relatedCard.dataset.relatedProductSlug || relatedCard.dataset.standeeDetailProduct || '';
+    if (relatedSlug) return relatedSlug;
+  }
   const context = element?.closest?.('.product-card, .sports-showroom, .generic-showroom, .standee-detail-page, .showroom-purchase-card, .standee-purchase-panel');
   const builder = element?.closest?.('.size-builder') || context?.querySelector?.('.size-builder');
   if (builder?.dataset.adminSlug) return builder.dataset.adminSlug;
@@ -6788,8 +6843,12 @@ function inlineAdminOwnedField(element) {
   else if (element.matches?.('.product-description')) field = 'description';
   else if (element.matches?.('[data-product-fun-fact], .product-fun-fact')) field = 'funFact';
   else if (element.matches?.('.product-cutout, .standee-main-cutout, .generic-main-image, #sportsMainImage')) field = 'cutoutImage';
+  else if (element.matches?.('.category-card img, .standee-related-card img')) field = 'cutoutImage';
   else if (element.matches?.('.product-stage-bg')) field = 'backgroundImage';
   if (!field) return null;
+  if (element.closest?.('.category-card[data-product-id], .standee-related-card')) {
+    return { type: 'product', slug, field };
+  }
   return mappedCategoryKey
     ? { type: 'category-card', categoryKey: mappedCategoryKey, slug, field: field === 'cutoutImage' ? 'image' : field, section: ['title', 'description', 'funFact'].includes(field) ? '' : 'card' }
     : { type: 'product', slug, field };
@@ -6889,8 +6948,180 @@ function refreshInlineAdminUnsavedState() {
     || inlineOwnedFieldSaves.size > 0
     || inlineOwnedDisplayTimers.size > 0
     || inlineOwnedDisplaySaves.size > 0
+    || inlineAdminDirtyProductTransforms.size > 0
     || Boolean(inlineAdminDirtyKeys[inlineAdminPageKey()]?.size);
   return inlineAdminHasUnsavedLocalChanges;
+}
+
+function rememberInlineAdminProductTransform(slug, state) {
+  if (!slug) return false;
+  inlineAdminDirtyProductTransforms.set(slug, normalizedProductImageTransform(state));
+  inlineAdminHasUnsavedLocalChanges = true;
+  updateInlineAdminToolbarState('Unsaved changes');
+  updateInlineAdminPublishButton();
+  return true;
+}
+
+function inlineAdminProductTransformPatch(slug, state) {
+  const base = getManagedProductBySlug(slug) || {};
+  const displayOverrides = { ...(base.displayOverrides || {}) };
+  const transform = normalizedProductImageTransform(state);
+  if (transform) displayOverrides.imageTransform = transform;
+  else delete displayOverrides.imageTransform;
+  return {
+    displayOverrides,
+    updatedAt: new Date().toISOString(),
+    draftStatus: 'ready',
+    approvalStatus: 'approved'
+  };
+}
+
+async function saveInlineAdminProductTransformsPrivately() {
+  if (!inlineAdminDirtyProductTransforms.size) return true;
+  const slugs = [...inlineAdminDirtyProductTransforms.keys()];
+  const patches = {};
+  const bases = {};
+  slugs.forEach((slug) => {
+    bases[slug] = getManagedProductBySlug(slug) || {};
+    patches[slug] = inlineAdminProductTransformPatch(slug, inlineAdminDirtyProductTransforms.get(slug));
+  });
+  const saved = await saveStorefrontProductPatches(patches, bases);
+  if (!saved) return false;
+  slugs.forEach((slug) => inlineAdminDirtyProductTransforms.delete(slug));
+  refreshInlineAdminUnsavedState();
+  applyVisibleCollectionGridCardProductTransforms();
+  return true;
+}
+
+function buildStorefrontProductTransformLiveSnapshot(publishedSnapshot, slugs, workingProducts = {}) {
+  const snapshot = structuredClone(publishedSnapshot || {});
+  if (!snapshot.products || typeof snapshot.products !== 'object') {
+    throw new Error('The live snapshot is missing products.');
+  }
+  slugs.forEach((slug) => {
+    const published = snapshot.products[slug];
+    if (!published) throw new Error(`Product ${slug} is not in the live snapshot.`);
+    const workingOverrides = workingProducts[slug]?.displayOverrides || {};
+    const nextOverrides = { ...(published.displayOverrides || {}) };
+    if (workingOverrides.imageTransform) nextOverrides.imageTransform = structuredClone(workingOverrides.imageTransform);
+    else delete nextOverrides.imageTransform;
+    snapshot.products[slug] = { ...published, displayOverrides: nextOverrides };
+  });
+  return snapshot;
+}
+
+async function callStorefrontSaveLive(payload) {
+  const client = getSupabaseClient();
+  const projectUrl = window.MVPLUX_SUPABASE?.url;
+  if (!client?.auth || !projectUrl) throw new Error('Supabase Admin state is unavailable.');
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError) throw sessionError;
+  const token = sessionData?.session?.access_token;
+  if (!token) throw new Error('Sign in as Admin to save live.');
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch(`${projectUrl}/functions/v1/publish-admin-changes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        apikey: window.MVPLUX_SUPABASE?.publishableKey || ''
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(result.error || result.message || `Save Live failed (HTTP ${response.status}).`);
+      error.code = result.code || '';
+      throw error;
+    }
+    return result;
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('Save Live timed out after 45 seconds before Supabase confirmed the result.');
+      timeoutError.code = 'ADMIN_SAVE_LIVE_TIMEOUT';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+async function publishInlineAdminProductTransformsLive() {
+  if (inlineAdminSaveLiveInFlight) return inlineAdminSaveLiveInFlight;
+  inlineAdminSaveLiveInFlight = (async () => {
+    const dirtySlugs = [...inlineAdminDirtyProductTransforms.keys()];
+    updateInlineAdminToolbarState('Saving live…');
+    updateInlineAdminPublishButton();
+    try {
+      if (dirtySlugs.length && !await saveInlineAdminProductTransformsPrivately()) {
+        throw new Error(document.getElementById('adminInlineStatus')?.textContent || 'Private product save failed.');
+      }
+      const latest = await fetchAuthoritativeStorefrontAdminGlobal(['products', 'lastPublishedSnapshot', 'liveContentRevision', 'liveContentEnabled']);
+      window.mvpluxLiveAdminSettings = latest.edits;
+      window.mvpluxLiveAdminRevision = latest.revision;
+      const publishedSnapshot = latest.edits.lastPublishedSnapshot && typeof latest.edits.lastPublishedSnapshot === 'object'
+        ? latest.edits.lastPublishedSnapshot
+        : window.mvpluxPublishedAdminSettings;
+      if (!publishedSnapshot?.products) throw new Error('The current live snapshot could not be loaded.');
+      const workingProducts = latest.edits.products || {};
+      const slugs = dirtySlugs.length
+        ? dirtySlugs
+        : Object.keys(workingProducts).filter((slug) => {
+          const liveTransform = publishedSnapshot.products?.[slug]?.displayOverrides?.imageTransform || null;
+          const draftTransform = workingProducts[slug]?.displayOverrides?.imageTransform || null;
+          return JSON.stringify(liveTransform) !== JSON.stringify(draftTransform);
+        });
+      if (!slugs.length) {
+        updateInlineAdminToolbarState('Saved live');
+        return true;
+      }
+      const snapshot = buildStorefrontProductTransformLiveSnapshot(publishedSnapshot, slugs, workingProducts);
+      let result;
+      try {
+        result = await callStorefrontSaveLive({
+          action: 'save-live',
+          title: 'Storefront product placement',
+          snapshot,
+          expectedRevision: latest.revision,
+          expectedLiveRevision: Number(latest.edits.liveContentRevision) || 0
+        });
+      } catch (error) {
+        if (error?.code !== 'ADMIN_SAVE_LIVE_TIMEOUT') throw error;
+        const verified = await loadPublicLiveAdminSettings({ timeoutMs: 5000, force: true });
+        const matches = slugs.every((slug) => JSON.stringify(verified.snapshot?.products?.[slug]?.displayOverrides?.imageTransform || null)
+          === JSON.stringify(snapshot.products?.[slug]?.displayOverrides?.imageTransform || null));
+        if (!matches) throw error;
+        result = { liveRevision: verified.liveRevision };
+      }
+      const verified = await loadPublicLiveAdminSettings({ force: true });
+      const publishedMatches = slugs.every((slug) => JSON.stringify(verified.snapshot?.products?.[slug]?.displayOverrides?.imageTransform || null)
+        === JSON.stringify(snapshot.products?.[slug]?.displayOverrides?.imageTransform || null));
+      if (!publishedMatches) throw new Error('Public read-back did not match the saved product placement.');
+      usePublishedAdminSettings(verified);
+      window.mvpluxLiveAdminSettings = {
+        ...latest.edits,
+        lastPublishedSnapshot: structuredClone(verified.snapshot),
+        liveContentEnabled: true,
+        liveContentRevision: Number(verified.liveRevision) || Number(result.liveRevision) || 0
+      };
+      applyVisibleCollectionGridCardDesign();
+      updateInlineAdminToolbarState('Saved live');
+      return true;
+    } catch (error) {
+      updateInlineAdminToolbarState(error?.message || String(error));
+      return false;
+    }
+  })();
+  try {
+    return await inlineAdminSaveLiveInFlight;
+  } finally {
+    inlineAdminSaveLiveInFlight = null;
+    updateInlineAdminPublishButton();
+  }
 }
 
 async function persistInlineOwnedDisplay(image, state, owned = inlineAdminOwnedField(image)) {
@@ -6906,21 +7137,7 @@ async function persistInlineOwnedDisplay(image, state, owned = inlineAdminOwnedF
     return saved;
   }
   if (owned?.type !== 'product') return false;
-  const base = getManagedProductBySlug(owned.slug) || {};
-  return saveStorefrontProductPatch(owned.slug, {
-    displayOverrides: {
-      ...(base.displayOverrides || {}),
-      imageTransform: {
-        x: Number(state.x) || 0,
-        y: Number(state.y) || 0,
-        scale: Number(state.scale) || 1,
-        rotate: Number(state.rotate) || 0
-      }
-    },
-    updatedAt: new Date().toISOString(),
-    draftStatus: 'ready',
-    approvalStatus: 'draft'
-  }, base);
+  return rememberInlineAdminProductTransform(owned.slug, state);
 }
 
 async function persistAndRebuildInlineCategoryGeometry(image, state, owned = inlineAdminOwnedField(image)) {
@@ -6955,6 +7172,10 @@ function scheduleInlineOwnedDisplaySave(image, state, delay = 450) {
   if (!newStorefrontAdminArchitectureEnabled()) return false;
   const owned = inlineAdminOwnedField(image);
   if (!owned || !['product', 'category-card'].includes(owned.type)) return false;
+  if (owned.type === 'product') {
+    image.dataset.adminOwnedDisplayDirty = 'true';
+    return rememberInlineAdminProductTransform(owned.slug, state);
+  }
   const key = `display:${owned.categoryKey || owned.slug}`;
   window.clearTimeout(inlineOwnedDisplayTimers.get(key));
   image.dataset.adminOwnedDisplayDirty = 'true';
@@ -6977,18 +7198,18 @@ async function flushInlineOwnedDisplaySaves() {
     const results = await Promise.all([...inlineOwnedDisplaySaves.values()]);
     if (results.some((saved) => !saved)) return false;
   }
-  if (!inlineOwnedDisplayTimers.size) return true;
+  if (!inlineOwnedDisplayTimers.size) return saveInlineAdminProductTransformsPrivately();
   const pending = [...document.querySelectorAll('img[data-admin-owned-display-dirty="true"]')];
   inlineOwnedDisplayTimers.forEach((timer) => window.clearTimeout(timer));
   inlineOwnedDisplayTimers.clear();
   for (const image of pending) {
     const state = image._adminImageState || {};
     const owned = inlineAdminOwnedField(image);
-    if (!owned || !['product', 'category-card'].includes(owned.type)) continue;
+    if (!owned || owned.type !== 'category-card') continue;
     if (!await persistInlineOwnedDisplay(image, state, owned)) return false;
     delete image.dataset.adminOwnedDisplayDirty;
   }
-  return true;
+  return saveInlineAdminProductTransformsPrivately();
 }
 
 function inlineAdminKey(element) {
@@ -7292,6 +7513,10 @@ function ensureInlineAdminImageBaseTransform(image) {
     image.style.setProperty('--admin-base-transform', 'translate(0, 0)');
     return;
   }
+  if (image.closest?.('.category-card-media')) {
+    image.style.setProperty('--admin-base-transform', 'translate(-50%, -50%)');
+    return;
+  }
   const computedTransform = getComputedStyle(image).transform;
   image.style.setProperty('--admin-base-transform', computedTransform && computedTransform !== 'none' ? computedTransform : 'translate(0, 0)');
 }
@@ -7458,7 +7683,7 @@ function updateInlineAdminToolbarState(message = '') {
   const imageControls = document.querySelectorAll('[data-admin-image-control]');
   const activeImage = inlineAdminSelectedImage || document.querySelector('.admin-image-selected');
 
-  if (status) status.textContent = message || (inlineAdminDirty ? 'Auto-saving...' : 'Auto-save is on');
+  if (status) status.textContent = message || (inlineAdminHasUnsavedLocalChanges ? 'Unsaved changes' : 'Select a character, then Save Live');
   if (undo) undo.classList.toggle('disabled', !inlineAdminUndoStack.length);
   if (redo) redo.classList.toggle('disabled', !inlineAdminRedoStack.length);
   if (undo) undo.disabled = !inlineAdminUndoStack.length;
@@ -7488,6 +7713,7 @@ function renderInlineAdminImageState(image) {
   }
 
   applyImageVisualState(image, image._adminImageState);
+  if (image.closest?.('.category-card-media')) image.classList.add('grid-card-standee-transform');
   if (image === inlineAdminSelectedImage) updateInlineAdminResizeHandle();
   updateInlineAdminLockButtons();
 }
@@ -7496,15 +7722,14 @@ function updateInlineAdminPublishButton(categoryKey = '') {
   const button = document.querySelector('[data-admin-toolbar-action="publish-category"]');
   if (!button) return;
   const selectedKey = categoryKey || resolveInlineAdminCategoryKey(getActiveInlineAdminImage(false) || inlineAdminSelectedRecordElement);
-  const categorySelected = Boolean(selectedKey);
-  const publishing = Boolean(inlineCategoryPublishInFlight);
-  button.disabled = !categorySelected || publishing;
-  button.classList.toggle('disabled', !categorySelected || publishing);
-  button.textContent = categorySelected
-    ? publishing
-      ? 'Opening Save Live…'
-      : (inlineCategoryHasUnpublishedChanges(selectedKey) ? 'Save Live — Unpublished Changes' : 'Save Live')
-    : 'Save Live';
+  const publishing = Boolean(inlineCategoryPublishInFlight || inlineAdminSaveLiveInFlight);
+  button.disabled = publishing;
+  button.classList.toggle('disabled', publishing);
+  button.textContent = publishing
+    ? 'Saving live…'
+    : (inlineAdminDirtyProductTransforms.size || (selectedKey && inlineCategoryHasUnpublishedChanges(selectedKey))
+      ? 'Save Live — Unpublished Changes'
+      : 'Save Live');
 }
 
 function selectInlineAdminImage(image) {
@@ -7861,7 +8086,7 @@ async function resetSelectedInlineAdminImage() {
     scale: 1,
     rotate: 0
   });
-  updateInlineAdminToolbarState('Back to normal');
+  updateInlineAdminToolbarState('Reset to global default');
 }
 
 function toggleSelectedInlineAdminImageLock(targetImage = null) {
@@ -8097,6 +8322,13 @@ function inlineCategoryHasUnpublishedChanges(categoryKey) {
   return JSON.stringify(serialize({ ...draft, key: categoryKey })) !== JSON.stringify(published || null);
 }
 
+async function saveInlineAdminToolbarLive() {
+  if (inlineAdminDirtyProductTransforms.size || !resolveInlineAdminCategoryKey(getActiveInlineAdminImage(false) || inlineAdminSelectedRecordElement)) {
+    return publishInlineAdminProductTransformsLive();
+  }
+  return publishSelectedInlineCategory();
+}
+
 async function publishSelectedInlineCategory() {
   if (inlineCategoryPublishInFlight) return inlineCategoryPublishInFlight;
   const image = getActiveInlineAdminImage(false);
@@ -8237,9 +8469,9 @@ async function restoreInlineHiddenCards() {
 function readInlineAdminToolbarPrefs() {
   try {
     const saved = JSON.parse(localStorage.getItem('mvpluxInlineAdminToolbar') || '{}');
-    return { collapsed: true, ...saved };
+    return { collapsed: false, ...saved };
   } catch (error) {
-    return { collapsed: true };
+    return { collapsed: false };
   }
 }
 
@@ -8248,13 +8480,10 @@ function writeInlineAdminToolbarPrefs(prefs) {
   localStorage.setItem('mvpluxInlineAdminToolbar', JSON.stringify(window.mvpluxInlineToolbarPrefs));
 }
 
-function forceAdminToolbarHiddenForThisUpdate() {
-  const version = '20260705-hidden-admin-tools';
-  if (localStorage.getItem('mvpluxToolbarHiddenVersion') === version) return;
+function openInlineAdminToolbarForEditMode() {
   const prefs = readInlineAdminToolbarPrefs();
-  prefs.collapsed = true;
+  prefs.collapsed = false;
   writeInlineAdminToolbarPrefs(prefs);
-  localStorage.setItem('mvpluxToolbarHiddenVersion', version);
 }
 
 function applyInlineAdminToolbarPrefs() {
@@ -9211,7 +9440,7 @@ var runInlineAdminToolbarAction = async function (action) {
   if (action === 'lock-image') toggleSelectedInlineAdminImageLock();
   if (action === 'unlock-all-images') unlockAllInlineAdminImages();
   if (action === 'replace-image') replaceSelectedInlineAdminImage();
-  if (action === 'publish-category') await publishSelectedInlineCategory();
+  if (action === 'publish-category') await saveInlineAdminToolbarLive();
   if (action === 'edit-selected-record') openInlineRecordEditor();
   if (action === 'mark-selected-ready') void markSelectedInlineAdminReady();
   if (action === 'center') {
@@ -9417,37 +9646,21 @@ function installInlineAdminMode() {
     </div>
     <div class="admin-anywhere-toolbar">
       <div class="admin-toolbar-group admin-toolbar-main">
-        <button type="button" class="admin-toolbar-drag-handle" id="adminToolbarDragHandle" title="Drag admin tools">Move</button>
-        <button type="button" class="admin-tool-control admin-toolbar-toggle" data-admin-toolbar-action="toggle-toolbar-layout" id="adminInlineLayout" title="Move tools to side or bottom" onpointerdown="runInlineAdminToolbarAction('toggle-toolbar-layout'); return false;" onclick="runInlineAdminToolbarAction('toggle-toolbar-layout'); return false;">Side</button>
-        <button type="button" class="admin-tool-control admin-toolbar-toggle" data-admin-toolbar-action="toggle-toolbar-size" id="adminInlineToolSize" title="Make tools smaller or normal size" onpointerdown="runInlineAdminToolbarAction('toggle-toolbar-size'); return false;" onclick="runInlineAdminToolbarAction('toggle-toolbar-size'); return false;">Small</button>
         <button type="button" class="admin-tool-control admin-toolbar-toggle" data-admin-toolbar-action="toggle-toolbar-collapsed" id="adminInlineHideTools" title="Hide or show admin tools" onpointerdown="runInlineAdminToolbarAction('toggle-toolbar-collapsed'); return false;" onclick="runInlineAdminToolbarAction('toggle-toolbar-collapsed'); return false;">Hide</button>
       </div>
       <div class="admin-toolbar-group admin-toolbar-status">
-        <span id="adminInlineStatus">Auto-save is on</span>
+        <span id="adminInlineStatus">Select a character, then Save Live</span>
       </div>
       <div class="admin-toolbar-group admin-toolbar-image">
-        <span id="adminInlineSelected">Select an image</span>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="center" id="adminInlineCenter" title="Center selected image" onpointerdown="runInlineAdminToolbarAction('center'); return false;" onclick="runInlineAdminToolbarAction('center'); return false;">Center</button>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="reset-image" id="adminInlineResetImage" title="Back to normal" onpointerdown="runInlineAdminToolbarAction('reset-image'); return false;" onclick="runInlineAdminToolbarAction('reset-image'); return false;">Normal</button>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="lock-image" id="adminInlineLockImage" title="Lock selected image in place" onpointerdown="runInlineAdminToolbarAction('lock-image'); return false;" onclick="runInlineAdminToolbarAction('lock-image'); return false;">Lock</button>
-        <button type="button" class="admin-tool-control" data-admin-toolbar-action="unlock-all-images" id="adminInlineUnlockAll" title="Unlock all locked images" onpointerdown="runInlineAdminToolbarAction('unlock-all-images'); return false;" onclick="runInlineAdminToolbarAction('unlock-all-images'); return false;">Unlock</button>
+        <span id="adminInlineSelected">Select a character</span>
         <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="size-down" id="adminInlineSizeDown" title="Smaller" onpointerdown="runInlineAdminToolbarAction('size-down'); return false;" onclick="runInlineAdminToolbarAction('size-down'); return false;">Size -</button>
         <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="size-up" id="adminInlineSizeUp" title="Bigger" onpointerdown="runInlineAdminToolbarAction('size-up'); return false;" onclick="runInlineAdminToolbarAction('size-up'); return false;">Size +</button>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="replace-image" id="adminInlineReplaceImage" title="Choose an existing repository image for the selected item">Change Image</button>
-        <button type="button" class="admin-tool-control disabled" data-admin-toolbar-action="publish-category" disabled title="Save this Main Collection draft, then make this saved change live within seconds">Save Live</button>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="rotate-left" id="adminInlineRotateLeft" title="Rotate left" onpointerdown="runInlineAdminToolbarAction('rotate-left'); return false;" onclick="runInlineAdminToolbarAction('rotate-left'); return false;">Rotate -</button>
-        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="rotate-right" id="adminInlineRotateRight" title="Rotate right" onpointerdown="runInlineAdminToolbarAction('rotate-right'); return false;" onclick="runInlineAdminToolbarAction('rotate-right'); return false;">Rotate +</button>
+        <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="reset-image" id="adminInlineResetImage" title="Reset to the global default" onpointerdown="runInlineAdminToolbarAction('reset-image'); return false;" onclick="runInlineAdminToolbarAction('reset-image'); return false;">Reset</button>
+        <button type="button" class="admin-tool-control" data-admin-toolbar-action="publish-category" title="Save the edited characters and publish them live">Save Live</button>
       </div>
       <div class="admin-toolbar-group admin-toolbar-page">
-        ${newStorefrontAdminArchitectureEnabled() ? '<button type="button" class="admin-tool-control" data-admin-toolbar-action="edit-selected-record" title="Edit the selected product or category">Edit Selected</button>' : ''}
-        <a href="admin.html#products" title="Open Products to preview, save a draft, or publish">Products</a>
-        <a href="admin.html#create-card">Add Card</a>
-        <a href="admin.html#categories" title="Open Categories to review drafts and publish explicitly">Open Admin Dashboard</a>
-        <details class="admin-toolbar-more"><summary>More</summary><div>
-          <button type="button" class="admin-tool-control" data-admin-toolbar-action="copy-code" id="adminInlineCopyCode" title="Copy CSS code for selected image" onpointerdown="runInlineAdminToolbarAction('copy-code'); return false;" onclick="runInlineAdminToolbarAction('copy-code'); return false;">Copy CSS</button>
-        </div></details>
+        <a href="admin.html#categories" title="Open Admin Dashboard">Open Admin Dashboard</a>
       </div>
-      <button type="button" class="admin-toolbar-resize-handle" id="adminToolbarResizeHandle" title="Resize admin tools" aria-label="Resize admin tools"></button>
     </div>
     `);
     bindInlineAdminToolbarControls();
@@ -9459,7 +9672,7 @@ function installInlineAdminMode() {
   }
 
   try {
-    forceAdminToolbarHiddenForThisUpdate();
+    openInlineAdminToolbarForEditMode();
     applyInlineAdminToolbarPrefs();
     console.log('[ADMIN] Toolbar preferences loaded');
   } catch (error) {
@@ -9584,7 +9797,9 @@ function installInlineAdminMode() {
       const owned = inlineAdminOwnedField(image);
       if (owned?.type === 'category-card') image.dataset.adminCategoryImageReady = 'true';
       const productDisplay = owned?.type === 'product'
-        ? getManagedProductBySlug(owned.slug)?.displayOverrides?.imageTransform
+        ? (inlineAdminDirtyProductTransforms.has(owned.slug)
+          ? inlineAdminDirtyProductTransforms.get(owned.slug)
+          : getManagedProductBySlug(owned.slug)?.displayOverrides?.imageTransform)
         : null;
       const categoryDisplay = owned?.type === 'category-card'
         ? getEffectiveCategoryPresentation(owned.categoryKey, 'draft').display
@@ -9633,10 +9848,14 @@ function installInlineAdminMode() {
         }
         renderInlineAdminImageState(image);
         if (!categoryOwned) {
-          saveInlineAdminEdit(image, {
-            src: image.getAttribute('src') || '',
-            ...image._adminImageState
-          });
+          const productOwned = inlineAdminOwnedField(image);
+          if (productOwned?.type === 'product') rememberInlineAdminProductTransform(productOwned.slug, image._adminImageState);
+          else {
+            saveInlineAdminEdit(image, {
+              src: image.getAttribute('src') || '',
+              ...image._adminImageState
+            });
+          }
         }
       };
       const stop = async () => {
