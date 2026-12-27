@@ -4347,19 +4347,56 @@ body .auth-card .password-field input {
   margin-top: 22px !important;
 }
 
-.sports-showroom {
+.sports-showroom,
+.generic-showroom {
   --showroom-stage-height: 585px;
+  --showroom-stage-width: 420px;
   --showroom-image-height: 80%;
   --showroom-image-bottom: 10%;
   --showroom-option-height: 200px;
-  --showroom-bg-position: -260px -28px;
-  --showroom-bg-width: 220%;
-  --showroom-bg-height: 110%;
+  --showroom-bg-position: 50% 50%;
+  --showroom-bg-width: 100%;
+  --showroom-bg-height: 100%;
   display: grid !important;
-  grid-template-columns: minmax(300px, 0.9fr) minmax(320px, 1.1fr) !important;
+  grid-template-columns: minmax(280px, var(--showroom-stage-width, 420px)) minmax(320px, 1fr) !important;
   gap: 22px !important;
   align-items: start !important;
   margin-top: 22px !important;
+}
+
+.sports-showroom .showroom-stage-column,
+.generic-showroom .showroom-stage-column {
+  display: grid !important;
+  gap: 10px !important;
+  align-content: start !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+.sports-showroom .showroom-selected-caption,
+.generic-showroom .showroom-selected-caption {
+  display: grid !important;
+  gap: 4px !important;
+  padding: 10px 12px !important;
+  border: 1px solid rgba(244,208,111,0.35) !important;
+  border-radius: 8px !important;
+  background: rgba(0,0,0,0.74) !important;
+}
+
+.sports-showroom .showroom-selected-caption h2,
+.generic-showroom .showroom-selected-caption h2 {
+  margin: 0 !important;
+  color: #fff !important;
+  font-size: clamp(18px, 2vw, 24px) !important;
+  line-height: 1.15 !important;
+}
+
+.sports-showroom .showroom-selected-caption p,
+.generic-showroom .showroom-selected-caption p {
+  margin: 0 !important;
+  color: #f0e7cf !important;
+  font-size: 13px !important;
+  line-height: 1.35 !important;
 }
 
 [data-category-initial-content][hidden] {
@@ -4552,21 +4589,14 @@ body .auth-card .password-field input {
   background: rgba(0,0,0,0.74) !important;
 }
 
-.sports-showroom .sports-selected-panel {
-  height: var(--showroom-stage-height, 585px) !important;
+.sports-showroom .sports-selected-panel,
+.generic-showroom .generic-selected-panel {
+  height: auto !important;
+  min-height: 0 !important;
   justify-content: start !important;
   gap: 10px !important;
   padding: 18px !important;
-  overflow-y: auto !important;
-}
-
-.sports-showroom .sports-selected-panel h2 {
-  font-size: clamp(24px, 3vw, 40px) !important;
-}
-
-.sports-showroom .sports-selected-panel p {
-  font-size: 14px !important;
-  line-height: 1.35 !important;
+  overflow: visible !important;
 }
 
 .sports-showroom #sportsSelectedFacts {
@@ -5340,7 +5370,8 @@ body .auth-card .password-field input {
 }
 
 @media (max-width: 860px) {
-  .sports-showroom {
+  .sports-showroom,
+  .generic-showroom {
     grid-template-columns: 1fr !important;
   }
 
@@ -9279,11 +9310,13 @@ button[aria-label="Add to cart"]::before {
   display: grid;
   place-items: end center;
   overflow: hidden;
+  width: min(100%, var(--shared-showroom-stage-width, 420px));
+  margin-inline: auto;
   border: 1px solid rgba(212,175,55,.55);
   border-radius: 12px;
   background-color: #050505;
   background-repeat: no-repeat;
-  transition: min-height .18s ease, background-position .18s ease, background-size .18s ease;
+  transition: min-height .18s ease, width .18s ease, background-position .18s ease, background-size .18s ease;
 }
 
 .admin-shared-product-showroom-stage img {

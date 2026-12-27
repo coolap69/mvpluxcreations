@@ -9793,6 +9793,7 @@ function productShowroomDesignDefaults() {
     backgroundWidthPercent: 100,
     backgroundHeightPercent: 100,
     stageHeightPx: 560,
+    stageWidthPx: 420,
     standeeSizePercent: 88,
     standeeLeftPercent: 50,
     standeeVerticalPercent: 5
@@ -9809,6 +9810,7 @@ function normalizedProductShowroomDesign(value = {}) {
     backgroundWidthPercent: safeCategoryDisplayNumber(value.backgroundWidthPercent, defaults.backgroundWidthPercent, 50, 300),
     backgroundHeightPercent: safeCategoryDisplayNumber(value.backgroundHeightPercent, defaults.backgroundHeightPercent, 50, 300),
     stageHeightPx: safeCategoryDisplayNumber(value.stageHeightPx, defaults.stageHeightPx, 320, 820),
+    stageWidthPx: safeCategoryDisplayNumber(value.stageWidthPx, defaults.stageWidthPx, 280, 620),
     standeeSizePercent: safeCategoryDisplayNumber(value.standeeSizePercent, defaults.standeeSizePercent, 30, 140),
     standeeLeftPercent: safeCategoryDisplayNumber(value.standeeLeftPercent, defaults.standeeLeftPercent, 0, 100),
     standeeVerticalPercent: safeCategoryDisplayNumber(value.standeeVerticalPercent, defaults.standeeVerticalPercent, -20, 60)
@@ -9838,6 +9840,7 @@ function productShowroomDesignFromForm(form) {
     backgroundWidthPercent: data.get('backgroundWidthPercent'),
     backgroundHeightPercent: data.get('backgroundHeightPercent'),
     stageHeightPx: data.get('stageHeightPx'),
+    stageWidthPx: data.get('stageWidthPx'),
     standeeSizePercent: data.get('standeeSizePercent'),
     standeeLeftPercent: data.get('standeeLeftPercent'),
     standeeVerticalPercent: data.get('standeeVerticalPercent')
@@ -9852,7 +9855,7 @@ function previewSharedProductShowroom(form) {
   const sample = productsInSharedShowroomScope(scope).find((product) => product.visible !== false && product.cutoutImage);
   const width = design.backgroundWidthPercent * design.backgroundSizePercent / 100;
   const height = design.backgroundHeightPercent * design.backgroundSizePercent / 100;
-  preview.innerHTML = `<div class="admin-shared-product-showroom-stage" style="min-height:${design.stageHeightPx}px;background-image:url('${escapeAdminHtml(design.backgroundImage)}');background-position:${design.backgroundPositionX}% ${design.backgroundPositionY}%;background-size:${width}% ${height}%;--shared-showroom-image-height:${design.standeeSizePercent}%;--shared-showroom-image-left:${design.standeeLeftPercent}%;--shared-showroom-image-bottom:${design.standeeVerticalPercent}%">
+  preview.innerHTML = `<div class="admin-shared-product-showroom-stage" style="width:min(100%,${design.stageWidthPx}px);margin-inline:auto;min-height:${design.stageHeightPx}px;background-image:url('${escapeAdminHtml(design.backgroundImage)}');background-repeat:no-repeat;background-position:${design.backgroundPositionX}% ${design.backgroundPositionY}%;background-size:${width}% ${height}%;--shared-showroom-stage-width:${design.stageWidthPx}px;--shared-showroom-image-height:${design.standeeSizePercent}%;--shared-showroom-image-left:${design.standeeLeftPercent}%;--shared-showroom-image-bottom:${design.standeeVerticalPercent}%">
     ${sample?.cutoutImage ? `<img src="${escapeAdminHtml(sample.cutoutImage)}" alt="Sample Product / Standee">` : '<span>No sample Product image available</span>'}
   </div><strong>${escapeAdminHtml(sample?.title || 'Product / Standee Preview')}</strong>`;
 }
@@ -9982,6 +9985,7 @@ function renderSharedProductShowroomController() {
         <label>Apply design to<select name="scope"><option value="default">All Products — Global Default</option>${mainCollections.map((category) => `<option value="${escapeAdminHtml(category.key)}" ${category.key === previousScope ? 'selected' : ''}>${escapeAdminHtml(category.title)} Products</option>`).join('')}</select></label>
         <label>Shared Showroom Background<select name="backgroundImage" data-product-showroom-background-picker data-repository-file-kind="background">${productVisualOptionsMarkup('background', design.backgroundImage)}</select></label>
         ${categoryDisplayRangeMarkup('stageHeightPx', 'Stage Height', design.stageHeightPx, 320, 820, 'px')}
+        ${categoryDisplayRangeMarkup('stageWidthPx', 'Stage Width', design.stageWidthPx, 280, 620, 'px')}
         ${categoryDisplayRangeMarkup('backgroundWidthPercent', 'Background Width', design.backgroundWidthPercent, 50, 300, '%')}
         ${categoryDisplayRangeMarkup('backgroundHeightPercent', 'Background Height', design.backgroundHeightPercent, 50, 300, '%')}
         ${categoryDisplayRangeMarkup('backgroundPositionX', 'Background Left / Right', design.backgroundPositionX, 0, 100, '%')}
