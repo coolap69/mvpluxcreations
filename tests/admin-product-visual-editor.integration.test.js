@@ -186,9 +186,13 @@ Deno.test('Product Editor exposes direct alternate-image attachment without crea
 
 Deno.test('Shared Product Showroom controller uses normalized global settings and preserves Product ownership', () => {
   const controller = sourceRange(adminSource, 'function productShowroomDesignDefaults', '\n\nfunction renderAdminProducts');
-  for (const text of ['Shared Product Showroom Design', 'All Products — Global Default', 'Stage Height', 'Background Width', 'Background Height', 'Background Left / Right', 'Background Up / Down', 'Overall Background Zoom', 'Standee Size', 'Standee Left / Right', 'Standee Up / Down', 'Center Standee', 'Save Draft', 'Save Live', 'Apply Shared Design']) {
+  for (const text of ['Shared Product Showroom Design', 'All Products — Global Default', 'Stage Height', 'Background Width', 'Background Height', 'Background Left / Right', 'Background Up / Down', 'Overall Background Zoom', 'Standee Size', 'Standee Left / Right', 'Standee Up / Down', 'Center Standee', 'Save Draft', 'Save Live']) {
     assert(controller.includes(text), `missing Shared Product Showroom control ${text}`);
   }
+  assert(!controller.includes('Apply Shared Design') && !controller.includes('data-make-products-use-shared-showroom'), 'Shared Product Showroom Design must use one global Save Live button instead of a separate Apply Shared Design action');
+  assert((controller.match(/data-save-live-product-showroom/g) || []).length === 2, 'Shared Product Showroom Design must expose exactly one Save Live button');
+  assert(controller.includes('Save Draft stores this shared showroom design privately. Save Live updates the shared showroom design and applies it to all Products in the selected scope, clearing only old showroom background and placement overrides while keeping Product photos, text, prices, original heights, assignments, and Collection Grid Card drags intact.'), 'Save Live helper text must explain that the shared design is applied to the selected scope without wiping Product identity or Collection Grid Card drags');
+  assert(!controller.includes('window.confirm'), 'unified Shared Product Showroom Save Live must stay direct and must not open a confirmation popup');
   assert(controller.includes("type: 'record', collectionKey: 'globalDisplaySettings', entryKey: 'productShowrooms'") && controller.includes("? { default: design }") && controller.includes("[scope]: design"), 'shared showroom design must narrowly patch the selected normalized scope instead of replacing every Product showroom scope');
   assert(controller.includes("await fetchAuthoritativeAdminGlobal(['globalDisplaySettings'])")
     && controller.includes('latestGlobalDisplay.productShowrooms || {}'), 'Product showroom saves must rebase the selected design on the latest authoritative server settings');
@@ -224,25 +228,32 @@ Deno.test('Product image placement exposes buttons, sliders, drag, and wheel ove
 });
 
 Deno.test('making a Product use a shared showroom clears only showroom presentation overrides', () => {
-  const patchSource = sourceRange(adminSource, 'function sharedProductShowroomInheritancePatch', '\n\nasync function makeProductsUseSharedShowroomDesign');
+  const patchSource = sourceRange(adminSource, 'function sharedProductShowroomInheritancePatch', '\n\nfunction rawSharedShowroomProductRecord');
   const patch = new Function(`${patchSource}\nreturn sharedProductShowroomInheritancePatch;`)();
   const original = {
     slug: 'captain-america', title: 'Captain America', description: 'Hero', cutoutImage: 'images/captain.png',
     backgroundImage: 'images/custom-stage.png', stageBackgroundPosition: 'right top', originalHeight: 74,
     priceOverride: 120, categories: ['movie-characters'], imageChoices: [{ label: 'White', image: 'images/white.png' }],
-    displayOverrides: { standeeSizePercent: 88, standeeLeftPercent: 12, backgroundWidthPercent: 140, backgroundPositionX: 64 }
+    displayOverrides: { standeeSizePercent: 88, standeeLeftPercent: 12, backgroundWidthPercent: 140, backgroundPositionX: 64, imageTransform: { x: 18, y: -12, scale: 1.2, rotate: 4 } }
   };
   const result = { ...original, ...patch(original) };
   assert(result.backgroundImage === '' && result.stageBackgroundPosition === '', 'shared inheritance must clear the Product-specific background reference and legacy position');
   assert(result.cutoutHeight === '' && result.cutoutLeft === '' && result.cutoutBottom === '', 'shared inheritance must clear legacy Product placement so the selected shared scope can control it');
   assert(!('standeeSizePercent' in result.displayOverrides) && !('standeeLeftPercent' in result.displayOverrides), 'shared inheritance must clear normalized Product placement overrides');
   assert(!('backgroundWidthPercent' in result.displayOverrides) && !('backgroundPositionX' in result.displayOverrides), 'shared inheritance must remove only Product background geometry overrides');
+  assert(JSON.stringify(result.displayOverrides.imageTransform) === JSON.stringify(original.displayOverrides.imageTransform), 'shared inheritance must preserve Collection Grid Card imageTransform drags');
   for (const field of ['slug', 'title', 'description', 'cutoutImage', 'originalHeight', 'priceOverride', 'categories', 'imageChoices']) {
     assert(JSON.stringify(result[field]) === JSON.stringify(original[field]), `shared inheritance changed protected Product field ${field}`);
   }
+  const liveSave = sourceRange(adminSource, 'async function saveSharedProductShowroomDesign', '\n\nfunction productsInSharedShowroomScope');
+  assert(liveSave.includes('return makeProductsUseSharedShowroomDesign(form);'), 'Shared Product Showroom Save Live must apply the saved design to Products in the selected scope');
   const batch = sourceRange(adminSource, 'async function makeProductsUseSharedShowroomDesign', '\n\nfunction renderSharedProductShowroomController');
-  assert(batch.includes('saveAdminProductFieldPatches(patches, bases)'), 'Apply-to-scope must persist all Product inheritance changes in one protected batch');
-  assert(batch.includes("saveLiveChangeIds(") && batch.includes('...products.map((product) => `product:${product.slug}`)'), 'Apply-to-scope must make the shared design and affected Product inheritance live in one scoped operation');
+  assert(batch.includes('rawSharedShowroomProductRecord(product.slug)'), 'Save Live must build Product bases from the raw saved records used by conflict detection');
+  assert(batch.includes('productHasSharedShowroomOverride'), 'Save Live must skip Products that have no old showroom overrides');
+  assert(batch.includes('saveAdminProductFieldPatches(patches, bases)'), 'Save Live must persist all Product inheritance changes in one protected batch');
+  assert(batch.includes("saveLiveChangeIds(") && batch.includes("patchedSlugs.map((slug) => `product:${slug}`)"), 'Save Live must make the shared design and affected Product inheritance live in one scoped operation');
+  assert(batch.includes('adminLastSaveError'), 'a failed Product inheritance save must include the real Admin save error');
+  assert(!batch.includes('window.confirm'), 'unified Save Live must not ask for a second confirmation');
 });
 
 Deno.test('Product showroom inheritance is Product override then Main Collection then global default', () => {

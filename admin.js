@@ -779,7 +779,8 @@ async function saveAdminProductFieldPatches(recordPatches, baseRecords = {}) {
     updateAdminLiveSettings(latest.edits);
     adminLiveRevision = latest.revision;
     if (conflicts.length) {
-      setStatus(`Conflict — review required. ${conflicts.join('; ')}`);
+      adminLastSaveError = `Conflict — review required. ${conflicts.join('; ')}`;
+      setStatus(adminLastSaveError);
       return false;
     }
     const data = await callAdminPublisher({
@@ -799,10 +800,12 @@ async function saveAdminProductFieldPatches(recordPatches, baseRecords = {}) {
         updateAdminLiveSettings(refreshed.edits);
         adminLiveRevision = refreshed.revision;
       } catch (_reloadError) { /* Keep the original conflict as the reported failure. */ }
-      setStatus('Conflict — review required. Another Admin tab changed product ordering; reload before trying again.');
+      adminLastSaveError = 'Conflict — review required. Another Admin tab changed product ordering; reload before trying again.';
+      setStatus(adminLastSaveError);
       return false;
     }
-    setStatus(`Error — not saved. ${error?.message || error}`);
+    adminLastSaveError = `Error — not saved. ${error?.message || error}`;
+    setStatus(adminLastSaveError);
     return false;
   }
 }
@@ -2246,7 +2249,6 @@ const ADMIN_SAVE_LIVE_CONTROL_SELECTOR = [
   '[data-publish-category-product]',
   '[data-publish-category-deletion]',
   '[data-save-live-product-showroom]',
-  '[data-make-products-use-shared-showroom]',
   '[data-publish-image-box]'
 ].join(',');
 
@@ -9894,7 +9896,7 @@ async function saveSharedProductShowroomDesign(form, { live = false } = {}) {
     if (status) status.textContent = 'DRAFT SAVED — PRIVATE';
     return true;
   }
-  return saveLiveChangeIds(['productShowrooms:all'], 'Shared Product Showroom Design', status, { workingStateCurrent: true });
+  return makeProductsUseSharedShowroomDesign(form);
 }
 
 function productsInSharedShowroomScope(scope) {
@@ -9921,27 +9923,44 @@ function sharedProductShowroomInheritancePatch(product = {}) {
   };
 }
 
+function rawSharedShowroomProductRecord(slug) {
+  return { ...baseAdminProductForState(slug, adminLiveSettings || {}), ...(readAdminProducts()[slug] || {}) };
+}
+
+function productHasSharedShowroomOverride(product = {}) {
+  const hasValue = (value) => value !== undefined && value !== null && value !== '';
+  if (['backgroundImage', 'stageBackgroundPosition', 'cutoutHeight', 'cutoutLeft', 'cutoutBottom'].some((field) => hasValue(product[field]))) {
+    return true;
+  }
+  const displayOverrides = product.displayOverrides || {};
+  return ['backgroundSizePercent', 'backgroundWidthPercent', 'backgroundHeightPercent', 'backgroundPosition', 'backgroundPositionX', 'backgroundPositionY', 'standeeSizePercent', 'standeeLeftPercent', 'standeeVerticalPercent']
+    .some((field) => hasValue(displayOverrides[field]));
+}
+
 async function makeProductsUseSharedShowroomDesign(form) {
   const scope = String(form.elements.namedItem('scope')?.value || 'default');
   const products = productsInSharedShowroomScope(scope);
   const scopeName = scope === 'default' ? 'all Products' : `${readAdminCategories()[scope]?.title || scope} Products`;
-  if (!products.length) {
-    form.querySelector('[data-shared-product-showroom-status]').textContent = 'No Products are assigned to this scope.';
-    return false;
-  }
-  if (!window.confirm(`Apply this shared showroom design live to ${products.length} ${scopeName}? This removes only their custom showroom background and standee-placement overrides. Product images, text, prices, original heights, and assignments stay unchanged.`)) return false;
-  if (form.dataset.editorDirty === 'true' && !await saveSharedProductShowroomDesign(form)) return false;
-  const patches = Object.fromEntries(products.map((product) => [product.slug, sharedProductShowroomInheritancePatch(product)]));
-  const bases = Object.fromEntries(products.map((product) => [product.slug, product]));
   const status = form.querySelector('[data-shared-product-showroom-status]');
-  status.textContent = `Saving ${products.length} Product showroom relationships privately…`;
-  if (!await saveAdminProductFieldPatches(patches, bases)) {
-    status.textContent = 'SAVE FAILED — no shared Product relationships were changed.';
-    return false;
+  const overridden = products.filter((product) => productHasSharedShowroomOverride(rawSharedShowroomProductRecord(product.slug)));
+  const patches = Object.fromEntries(overridden.map((product) => {
+    const raw = rawSharedShowroomProductRecord(product.slug);
+    return [product.slug, sharedProductShowroomInheritancePatch(raw)];
+  }));
+  const bases = Object.fromEntries(overridden.map((product) => [product.slug, rawSharedShowroomProductRecord(product.slug)]));
+  const patchedSlugs = Object.keys(patches);
+  if (patchedSlugs.length) {
+    if (status) status.textContent = `Saving ${patchedSlugs.length} Product showroom relationships privately…`;
+    if (!await saveAdminProductFieldPatches(patches, bases)) {
+      if (status) status.textContent = `SAVE FAILED — no shared Product relationships were changed. ${adminLastSaveError || 'The Product showroom overrides could not be saved.'}`;
+      return false;
+    }
   }
-  status.textContent = `SAVING LIVE… ${products.length} Products will use this shared design.`;
+  if (status) status.textContent = patchedSlugs.length
+    ? `SAVING LIVE… ${patchedSlugs.length} Products will use this shared design.`
+    : 'SAVING LIVE…';
   return saveLiveChangeIds(
-    ['productShowrooms:all', ...products.map((product) => `product:${product.slug}`)],
+    ['productShowrooms:all', ...patchedSlugs.map((slug) => `product:${slug}`)],
     `${scopeName} Shared Showroom Design`,
     status,
     { workingStateCurrent: true }
@@ -9955,7 +9974,6 @@ function renderSharedProductShowroomController() {
   const design = productShowroomDesignForScope(previousScope);
   const mainCollections = Object.values(readAdminCategories()).filter((category) => !category.parentKey && category.visible !== false)
     .sort((left, right) => String(left.title || left.key).localeCompare(String(right.title || right.key)));
-  const affectedCount = productsInSharedShowroomScope(previousScope).length;
   mount.innerHTML = `<form data-shared-product-showroom-form>
     <div><h3>Shared Product Showroom Design</h3><p class="admin-note">Choose <strong>All Products — Global Default</strong> for one standard showroom, or choose a Main Collection for a different category background and placement. Homepage Collection Card backgrounds remain separate.</p></div>
     <div class="admin-shared-product-showroom-workspace">
@@ -9975,8 +9993,7 @@ function renderSharedProductShowroomController() {
         <div class="admin-panel-actions"><button type="button" data-center-product-showroom>Center Background</button><button type="button" data-reset-product-showroom>Reset Design</button></div>
         <div class="admin-panel-actions"><button type="button" data-center-product-showroom-standee>Center Standee</button></div>
         <div class="admin-panel-actions"><button type="submit">Save Draft</button><button class="admin-button admin-button-primary" type="button" data-save-live-product-showroom>Save Live</button></div>
-        <button class="admin-button admin-button-primary" type="button" data-make-products-use-shared-showroom>Apply Shared Design to ${affectedCount} Products — Save Live</button>
-        <p class="admin-status" data-shared-product-showroom-status>Products already using the shared default follow this design automatically. Individual Product backgrounds remain custom overrides unless you deliberately use the button above. Other saved Product changes remain available through Save All Live Changes.</p>
+        <p class="admin-status" data-shared-product-showroom-status>Save Draft stores this shared showroom design privately. Save Live updates the shared showroom design and applies it to all Products in the selected scope, clearing only old showroom background and placement overrides while keeping Product photos, text, prices, original heights, assignments, and Collection Grid Card drags intact. Other saved Product changes remain available through Save All Live Changes.</p>
       </div>
     </div>
   </form>`;
@@ -9997,7 +10014,6 @@ function renderSharedProductShowroomController() {
   form.elements.namedItem('scope')?.addEventListener('change', () => renderSharedProductShowroomController());
   form.addEventListener('submit', async (event) => { event.preventDefault(); await saveSharedProductShowroomDesign(form); });
   form.querySelector('[data-save-live-product-showroom]')?.addEventListener('click', () => saveSharedProductShowroomDesign(form, { live: true }));
-  form.querySelector('[data-make-products-use-shared-showroom]')?.addEventListener('click', () => makeProductsUseSharedShowroomDesign(form));
   form.querySelector('[data-center-product-showroom]')?.addEventListener('click', () => {
     setCategoryDisplayControlValue(form, 'backgroundPositionX', 50);
     setCategoryDisplayControlValue(form, 'backgroundPositionY', 50);
