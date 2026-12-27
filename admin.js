@@ -6384,7 +6384,7 @@ function architectureReviewImage(item) {
 
 function adminPreviewUrl(page = 'index.html') {
   const value = String(page || 'index.html');
-  return `${value}${value.includes('?') ? '&' : '?'}adminView=preview`;
+  return `${value}${value.includes('?') ? '&' : '?'}adminView=edit`;
 }
 
 function adminProductPreviewUrl(slug = '') {
