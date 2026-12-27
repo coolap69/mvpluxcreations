@@ -191,7 +191,8 @@ Deno.test('fresh desktop Main Collection DOM uses one sticky combined preview be
   assert(styleSource.includes('max-height: none;') && styleSource.includes('overflow: visible;'), 'the sticky desktop preview must not create a nested scroll area that can move its image out of view');
   assert(desktop.window.getComputedStyle(controlsColumn.querySelector('.admin-category-editor-action-stack')).position === 'sticky', 'Save and Publish must remain sticky at the top of the right controls');
   assert(controlsColumn.querySelector('[data-back-to-collections]') && controlsColumn.querySelector('[data-preview-category-edit]'), 'the editor toolbar must retain navigation and preview controls');
-  assert(!controlsColumn.querySelector('button[type="submit"]') && !controlsColumn.querySelector('[data-publish-category-edit]'), 'the editor must not duplicate the one page-level Collection save action');
+  assert(!controlsColumn.querySelector('button[type="submit"]') && !controlsColumn.querySelector('[data-publish-category-edit]'), 'the editor must not restore the old competing draft/publish pair');
+  assert(controlsColumn.querySelector('[data-publish-category-key="sports"]')?.textContent === 'Save Live', 'the Main Collection editor must expose its own Save Live button');
   assert(controlsColumn.querySelector('.admin-category-image-section[open]') && !controlsColumn.querySelector('.admin-category-background-section'), 'individual Main Collection editor must keep Image open and remove per-card Background controls');
   assert(!controlsColumn.querySelector('.admin-category-information[open]') && !controlsColumn.querySelector('.admin-category-settings[open]'), 'Information and Visibility sections must stay compact until opened');
   const previews = desktop.form.querySelectorAll('.admin-category-placement-preview');
@@ -375,8 +376,9 @@ Deno.test('Collections exposes one sticky live action that includes the shared b
   const all = sourceRange(adminSource, 'async function saveAllCollectionChangesLive', '\n\nfunction categoryKeyForActionTarget');
   assert(all.includes("saveAllOpenCollectionChanges({ quiet: true, approvalStatus: 'approved' })") && all.includes("['category', 'category-delete', 'section-layout', 'subcollection-card-design'].includes(item.type)") && all.includes('saveLiveChangeIds'), 'the main Collections action must save every dirty Collection/Subcollection form and shared design through one existing live controller');
   const editorMarkup = sourceRange(adminSource, 'function categoryEditMarkup', '\n\nfunction suspiciousCategoryKeys');
-  assert(!editorMarkup.includes('Save Changes / Save Draft') && !editorMarkup.includes('data-save-all-open-collections') && !editorMarkup.includes('categoryPublishButtonMarkup'), 'individual Collection editors must not expose competing save buttons');
-  assert(!adminSource.includes('function categoryPublishButtonMarkup'), 'per-Collection live buttons must not compete with the one page-level Collection save action');
+  assert(!editorMarkup.includes('Save Changes / Save Draft') && !editorMarkup.includes('data-save-all-open-collections') && !editorMarkup.includes('categoryPublishButtonMarkup'), 'individual Collection editors must not restore the old competing save buttons');
+  assert(editorMarkup.includes('data-publish-category-key="${escapeAdminHtml(category.key)}"') && editorMarkup.includes('>Save Live</button>'), 'each Collection editor must keep its own Save Live button beside the page-level action');
+  assert(!adminSource.includes('function categoryPublishButtonMarkup'), 'per-Collection live buttons must use the existing data-publish-category-key controller');
 });
 
 Deno.test('shared background primary action saves the batch and makes all Collection changes live once', async () => {

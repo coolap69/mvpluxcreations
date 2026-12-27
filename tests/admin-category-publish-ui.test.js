@@ -99,7 +99,8 @@ Deno.test('the one Main Collection live button uses the all-Collection live cont
   assert((adminHtml.match(/id="saveAllLiveCollections"/g) || []).length === 1 && adminHtml.includes('Save All Collection Changes Live'), 'Collections must expose one clearly named live button');
   assert(source.includes("document.getElementById('saveAllLiveCollections')?.addEventListener('click', () => saveAllCollectionChangesLive("), 'the one page-level button must route through the all-Collection controller');
   const editor = extractedFunction('function categoryEditMarkup', 'function suspiciousCategoryKeys');
-  assert(!editor.includes('data-publish-category-edit') && !editor.includes('Save Changes / Save Draft'), 'individual Collection editors must not expose competing save buttons');
+  assert(!editor.includes('data-publish-category-edit') && !editor.includes('Save Changes / Save Draft'), 'individual Collection editors must not restore the old competing draft/publish pair');
+  assert(editor.includes('data-publish-category-key="${escapeAdminHtml(category.key)}"') && editor.includes('>Save Live</button>'), 'each Collection editor must expose its own Save Live button');
   const categoryPublish = extractedFunction('async function publishCategoryByKey', 'async function saveCategoryProductAssignments');
   assert(categoryPublish.includes('saveLiveChangeIds([`category:${categoryKey}`]'), 'automatic per-record saves and Admin Mode handoff must retain the normalized Category save controller');
 });

@@ -89,7 +89,8 @@ Deno.test('Admin Category manager exposes products, image selection, one Collect
   for (const token of ['Open Product / Standee Cards', 'Delete Main Collection', 'data-category-product', 'data-remove-product-category', 'data-category-image-picker', 'data-preview-category-edit']) assert(source.includes(token), `missing ${token}`);
   assert((html.match(/id="saveAllLiveCollections"/g) || []).length === 1, 'Collections must expose exactly one page-level save action');
   const categoryEditor = source.slice(source.indexOf('function categoryEditMarkup'), source.indexOf('function suspiciousCategoryKeys'));
-  assert(!categoryEditor.includes('Save Changes / Save Draft') && !categoryEditor.includes('data-publish-category-edit'), 'individual Collection editors must not duplicate the page-level save action');
+  assert(!categoryEditor.includes('Save Changes / Save Draft') && !categoryEditor.includes('data-publish-category-edit'), 'individual Collection editors must not restore the old competing draft/publish pair');
+  assert(categoryEditor.includes('data-publish-category-key="${escapeAdminHtml(category.key)}"') && categoryEditor.includes('>Save Live</button>'), 'each Collection editor must expose its own Save Live button');
   assert(source.includes('saveLiveChangeIds([`category:${categoryKey}`]'), 'Main Collection Save Live must use the one normalized public-live controller');
   assert(source.includes('collectionKey: \'deletedCategories\''), 'Category deletion must persist a tombstone');
 });
@@ -410,7 +411,7 @@ Deno.test('Admin loads the versioned Subcollection duplicate validator', async (
   const html = await Deno.readTextFile(new URL('../admin.html', import.meta.url));
   const source = await Deno.readTextFile(new URL('../admin.js', import.meta.url));
   assert(source.includes("import('./admin-state-utils.js?v=20261007-subcollection-key-collision')"), 'the corrected hierarchy validator must not be replaced by a stale browser-cached module');
-  assert(html.includes('admin.js?v=20261227-admin-edit-toggle'), 'the Admin entry script must reload with Collection Grid Card Design and the verified Save Live request gate');
+  assert(html.includes('admin.js?v=20261227-edit-mode-collection-save'), 'the Admin entry script must reload with Collection Grid Card Design and the verified Save Live request gate');
 });
 
 Deno.test('Admin renders Subcollections in their own area with private creation and no automatic assignments', async () => {
@@ -514,7 +515,8 @@ Deno.test('Category actions resolve their explicit Main or Child Group key inste
 
   const handler = source.slice(source.indexOf("section.addEventListener('click'"), source.indexOf('\n}\n\nfunction renderAdminProducts', source.indexOf("section.addEventListener('click'")));
   assert(handler.includes('actionCategoryKey = categoryKeyForActionTarget(event.target)'), 'Edit, Open Products, visibility, and ordering must share one action-key resolver');
-  assert(handler.includes("saveAllCollectionChangesLive(collectionLiveStatusForForm(publishButton.closest('[data-category-edit]')))"), 'every Collection or Subcollection live action must save every dirty open and previously saved change together');
+  assert(handler.includes('await publishCategoryByKey(key, form)'), 'each Collection or Subcollection Save Live button must save that editor and publish only that Collection');
+  assert(!handler.includes("saveAllCollectionChangesLive(collectionLiveStatusForForm(publishButton.closest('[data-category-edit]')))"), 'a per-Collection Save Live click must not publish every open Collection');
   assert(!handler.includes('card?.querySelector(`[data-category-edit="${CSS.escape(publishKey)}"]`)') && !handler.includes("card?.querySelector('[data-category-edit]')"), 'the batch live action must not narrow itself to one sibling Main/Child editor');
   for (const action of ['data-edit-category data-category-key', 'data-open-category-products data-category-key', 'data-move-category-homepage="-1" data-category-key', 'data-category-visible-checkbox data-category-key', 'data-category-homepage-checkbox data-category-key']) {
     assert(source.includes(action), `${action} must carry an explicit normalized Category key`);

@@ -7515,11 +7515,11 @@ function categoryEditMarkup(category) {
             <div class="admin-builder-preview-panel" data-category-edit-preview></div>
             <label class="admin-category-preview-size-control"><span>Image Size</span><output data-category-preview-size-output>${escapeAdminHtml(String(display.standeeSizePercent))}%</output><input type="range" min="${CATEGORY_IMAGE_SIZE_MIN}" max="${CATEGORY_IMAGE_SIZE_MAX}" step="1" value="${escapeAdminHtml(String(display.standeeSizePercent))}" data-category-preview-size-range aria-label="${parent ? 'Subcollection' : 'Homepage Collection Card'} image size"></label>
           </div>
-          <p class="admin-note">Drag the image to move it. Use the Image Size slider beside the preview to resize it. Normal page scrolling will not change the image. Use the one Save All Collection Changes Live button at the top when your Collection-page changes are ready.</p>
+          <p class="admin-note">Drag the image to move it. Use the Image Size slider beside the preview to resize it. Normal page scrolling will not change the image. Use Save Live on this Collection when this card is ready, or Save All Collection Changes Live at the top to publish every Collection change together.</p>
         </aside>
         <div class="admin-category-controls-column">
           <div class="admin-category-editor-action-stack">
-            <div class="admin-panel-actions admin-category-editor-actions"><button type="button" data-back-to-collections>${parent ? 'Back to Subcollections' : 'Back to Collections'}</button><button type="button" data-preview-category-edit>Preview</button></div>
+            <div class="admin-panel-actions admin-category-editor-actions"><button type="button" data-back-to-collections>${parent ? 'Back to Subcollections' : 'Back to Collections'}</button><button type="button" data-preview-category-edit>Preview</button><button class="admin-button admin-button-primary" type="button" data-publish-category-key="${escapeAdminHtml(category.key)}">Save Live</button></div>
             ${parent ? '' : categoryCardDraftStatusMarkup(category)}
             <p class="admin-status admin-category-card-publish-status" data-category-publish-status="${escapeAdminHtml(category.key)}" aria-live="polite">${publishStatus}</p>
           </div>
@@ -7914,7 +7914,7 @@ function setCategoryPublishState(categoryKey, message, state = '') {
     const publishing = state === 'publishing' || state === 'saving-live';
     button.disabled = publishing;
     button.toggleAttribute('aria-busy', publishing);
-    button.textContent = publishing ? 'SAVING ALL COLLECTION CHANGES LIVE…' : 'Save All Collection Changes Live';
+    button.textContent = publishing ? 'SAVING LIVE…' : 'Save Live';
   });
   document.querySelectorAll(`[data-category-publish-status="${CSS.escape(categoryKey)}"]`).forEach((status) => {
     status.textContent = visibleMessage;
@@ -9423,7 +9423,9 @@ function setupCategoryManagerEvents() {
     }
     const publishButton = event.target.closest('[data-publish-category-key]');
     if (publishButton) {
-      await saveAllCollectionChangesLive(collectionLiveStatusForForm(publishButton.closest('[data-category-edit]')));
+      const form = publishButton.closest('[data-category-edit]');
+      const key = publishButton.dataset.publishCategoryKey || form?.dataset.categoryEdit || '';
+      await publishCategoryByKey(key, form);
     }
     const deleteButton = event.target.closest('[data-delete-category]');
     if (deleteButton) await deleteAdminCategories([deleteButton.dataset.deleteCategory]);
