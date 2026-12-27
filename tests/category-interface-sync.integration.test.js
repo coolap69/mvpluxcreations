@@ -159,7 +159,6 @@ Deno.test('Admin view labels distinguish private drafts from the published custo
   const source = await Deno.readTextFile(new URL('../script.js', import.meta.url));
   const labels = source.slice(source.indexOf('function renderAdminViewModeLabel'), source.indexOf('async function toggleCurrentPageAdminMode'));
   assert(labels.includes('Edit Mode — Save Live publishes changes'), 'Edit Mode must identify that Save Live publishes changes');
-  assert(labels.includes('Previewing Saved Draft — not live'), 'Preview mode must identify the saved draft as not live');
   assert(labels.includes('Customer View — published website'), 'Published mode must identify the actual customer version');
 });
 

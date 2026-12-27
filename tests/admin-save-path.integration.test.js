@@ -478,7 +478,7 @@ Deno.test('inline Category title saves to the normalized root and reloads from t
     calls.push(structuredClone(args));
     return { data: { edits: { adminArchitectureV2: { enabled: true }, ...args.p_edits }, revision: 5 }, error: null };
   });
-  const storage = memoryStorage({ mvpluxIsAdminApproved: 'true', mvpluxAdminViewModeV2: 'preview' });
+  const storage = memoryStorage({ mvpluxIsAdminApproved: 'true', mvpluxAdminViewModeV2: 'edit' });
   const { helpers, window } = await loadActualStorefrontHelpers({ client, storage });
   window.mvpluxLiveAdminSettings = { adminArchitectureV2: { enabled: true }, categories: { sports: base } };
   window.mvpluxLiveAdminStateLoaded = true;
@@ -515,7 +515,7 @@ Deno.test('Dashboard Category size save is the value Storefront Admin Mode resol
   assert(savedEdits.categories.sports.displaySettings.standeeSizePercent === 144, 'Dashboard must save size to categories.sports.displaySettings');
 
   const storefrontClient = adminGlobalClient([], async () => ({ data: null, error: null }));
-  const storage = memoryStorage({ mvpluxIsAdminApproved: 'true', mvpluxAdminViewModeV2: 'preview' });
+  const storage = memoryStorage({ mvpluxIsAdminApproved: 'true', mvpluxAdminViewModeV2: 'edit' });
   const { helpers: storefront, window } = await loadActualStorefrontHelpers({ client: storefrontClient, storage });
   window.mvpluxPublishedAdminSettings = { categories: { sports: base }, globalDisplaySettings: {} };
   window.mvpluxLiveAdminSettings = { adminArchitectureV2: { enabled: true }, ...savedEdits };
@@ -770,7 +770,7 @@ Deno.test('actual Category preview applies individual image geometry with shared
   assert(writes === 0, 'preview and cancel/no-save behavior must never write private or published state');
 });
 
-Deno.test('three Admin view modes separate private preview from published customer state', async () => {
+Deno.test('legacy preview storage maps to published customer state while Edit still uses private drafts', async () => {
   const storage = memoryStorage({ mvpluxIsAdminApproved: 'true', mvpluxAdminViewModeV2: 'preview' });
   const client = adminGlobalClient([{ edits: {}, revision: 1 }], async () => ({ data: {}, error: null }));
   const { helpers, window } = await loadActualStorefrontHelpers({ client, storage });
@@ -780,9 +780,14 @@ Deno.test('three Admin view modes separate private preview from published custom
   };
   window.mvpluxLiveAdminStateLoaded = true;
   window.mvpluxPublishedAdminSettings = { products: { alpha: { title: 'Published title' } } };
-  assert(helpers.getAdminViewMode() === 'preview', 'preview mode should be selected');
-  assert(helpers.shouldUsePrivateAdminState() === true, 'preview should use saved private state');
-  assert(helpers.getAdminProducts().alpha.title === 'Private title', 'preview should render private product data');
+  assert(helpers.getAdminViewMode() === 'published', 'legacy preview storage must resolve to the published customer view');
+  assert(helpers.shouldUsePrivateAdminState() === false, 'legacy preview storage must not keep the storefront on private drafts');
+  assert(helpers.getAdminProducts().alpha.title === 'Published title', 'legacy preview storage should render published product data');
+
+  storage.setItem('mvpluxAdminViewModeV2', 'edit');
+  assert(helpers.getAdminViewMode() === 'edit', 'edit mode should be selected');
+  assert(helpers.shouldUsePrivateAdminState() === true, 'edit should use saved private state');
+  assert(helpers.getAdminProducts().alpha.title === 'Private title', 'edit should render private product data');
 
   storage.setItem('mvpluxAdminViewModeV2', 'published');
   assert(helpers.shouldUsePrivateAdminState() === false, 'published mode must not read private state');

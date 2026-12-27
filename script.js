@@ -2320,20 +2320,29 @@ function adminArchitectureViewModesEnabled() {
   return window.mvpluxLiveAdminSettings?.adminArchitectureV2?.enabled === true;
 }
 
+function requestedAdminViewMode() {
+  const requested = new URLSearchParams(window.location.search || '').get('adminView');
+  return ['edit', 'preview', 'published'].includes(requested) ? requested : '';
+}
+
 function getAdminViewMode() {
   if (!adminArchitectureViewModesEnabled()) {
     return localStorage.getItem('mvpluxAdminAnywhere') === 'true' ? 'edit' : 'published';
   }
+  const requested = requestedAdminViewMode();
+  if (requested === 'edit' || requested === 'published') return requested;
+  if (requested === 'preview') return 'preview';
   const stored = localStorage.getItem(ADMIN_VIEW_MODE_KEY);
-  if (['edit', 'preview', 'published'].includes(stored)) return stored;
-  return localStorage.getItem('mvpluxAdminAnywhere') === 'true' ? 'edit' : 'preview';
+  if (stored === 'edit') return 'edit';
+  return 'published';
 }
 
 function applyRequestedAdminViewMode() {
   if (localStorage.getItem('mvpluxIsAdminApproved') !== 'true') return;
-  const requested = new URLSearchParams(window.location.search).get('adminView');
-  if (!['edit', 'preview', 'published'].includes(requested)) return;
-  localStorage.setItem(ADMIN_VIEW_MODE_KEY, requested);
+  const requested = requestedAdminViewMode();
+  if (!requested) return;
+  const storedMode = requested === 'edit' ? 'edit' : 'published';
+  localStorage.setItem(ADMIN_VIEW_MODE_KEY, storedMode);
   if (requested === 'edit') localStorage.setItem('mvpluxAdminAnywhere', 'true');
   else localStorage.removeItem('mvpluxAdminAnywhere');
 }
@@ -2354,11 +2363,11 @@ function shouldUsePrivateAdminState() {
 
 function shouldLoadPrivateAdminState() {
   if (localStorage.getItem('mvpluxIsAdminApproved') !== 'true') return false;
-  const requested = new URLSearchParams(window.location.search).get('adminView');
+  const requested = requestedAdminViewMode();
   const stored = localStorage.getItem(ADMIN_VIEW_MODE_KEY);
   return localStorage.getItem('mvpluxAdminAnywhere') === 'true'
     || ['edit', 'preview'].includes(requested)
-    || ['edit', 'preview'].includes(stored);
+    || stored === 'edit';
 }
 
 function getInlineAdminLabel() {
@@ -2473,14 +2482,10 @@ async function checkCurrentUserAdminAccess(options = {}) {
 
 function addAdminModeButtonIfMissing() {
   document.querySelectorAll('.auth-links').forEach((links) => {
-    if (links.querySelector('[data-admin-mode-toggle], [data-admin-view-controls]')) return;
+    if (links.querySelector('[data-admin-mode-toggle], [data-admin-view-toggle]')) return;
     const signout = links.querySelector('[data-auth-signout]');
     const buttonHtml = adminArchitectureViewModesEnabled()
-      ? `<span class="admin-view-controls" data-admin-view-controls aria-label="Admin view mode">
-          <button type="button" class="admin-header-link" data-admin-view-mode="edit">Edit</button>
-          <button type="button" class="admin-header-link" data-admin-view-mode="preview">Preview Changes</button>
-          <button type="button" class="admin-header-link" data-admin-view-mode="published">Published View</button>
-        </span>`
+      ? '<button type="button" class="admin-header-link" data-admin-view-toggle>Edit</button>'
       : '<button type="button" class="admin-header-link" data-admin-mode-toggle>Admin Mode</button>';
     if (signout) {
       signout.insertAdjacentHTML('beforebegin', buttonHtml);
@@ -2495,10 +2500,10 @@ function addAdminModeButtonIfMissing() {
     updateAdminModeToggleButtons();
     button.addEventListener('click', () => toggleCurrentPageAdminMode(button));
   });
-  document.querySelectorAll('[data-admin-view-mode]').forEach((button) => {
+  document.querySelectorAll('[data-admin-view-toggle]').forEach((button) => {
     if (button.dataset.adminViewReady) return;
     button.dataset.adminViewReady = 'true';
-    button.addEventListener('click', () => setAdminViewMode(button.dataset.adminViewMode));
+    button.addEventListener('click', () => setAdminViewMode(isInlineAdminEditingEnabled() ? 'published' : 'edit'));
   });
   updateAdminModeToggleButtons();
 }
@@ -2514,7 +2519,7 @@ function addAdminDashboardLinkIfMissing() {
 }
 
 function refreshAdminViewControls() {
-  document.querySelectorAll('[data-admin-mode-toggle], [data-admin-view-controls]').forEach((control) => control.remove());
+  document.querySelectorAll('[data-admin-mode-toggle], [data-admin-view-toggle]').forEach((control) => control.remove());
   addAdminModeButtonIfMissing();
   renderAdminViewModeLabel();
 }
@@ -2557,16 +2562,17 @@ function updateAdminModeToggleButtons() {
     button.textContent = enabled ? 'Admin Off' : 'Admin Mode';
     button.classList.toggle('admin-mode-toggle-off', enabled);
   });
-  const mode = getAdminViewMode();
-  document.querySelectorAll('[data-admin-view-mode]').forEach((button) => {
-    const active = button.dataset.adminViewMode === mode;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-pressed', String(active));
+  document.querySelectorAll('[data-admin-view-toggle]').forEach((button) => {
+    button.textContent = enabled ? 'Exit Edit' : 'Edit';
+    button.classList.toggle('active', enabled);
+    button.classList.toggle('admin-mode-toggle-off', enabled);
+    button.setAttribute('aria-pressed', String(enabled));
   });
 }
 
 async function setAdminViewMode(mode) {
-  if (!['edit', 'preview', 'published'].includes(mode)) return;
+  const nextMode = mode === 'preview' ? 'published' : mode;
+  if (!['edit', 'published'].includes(nextMode)) return;
   if (!await flushInlineOwnedFieldSaves() || !await flushInlineOwnedDisplaySaves() || !await saveInlineAdminProductTransformsPrivately()) {
     showSiteMessage('View unchanged because a product or category edit could not be saved.', 'error');
     return;
@@ -2578,10 +2584,13 @@ async function setAdminViewMode(mode) {
       return;
     }
   }
-  localStorage.setItem(ADMIN_VIEW_MODE_KEY, mode);
-  if (mode === 'edit') localStorage.setItem('mvpluxAdminAnywhere', 'true');
+  localStorage.setItem(ADMIN_VIEW_MODE_KEY, nextMode);
+  if (nextMode === 'edit') localStorage.setItem('mvpluxAdminAnywhere', 'true');
   else localStorage.removeItem('mvpluxAdminAnywhere');
-  window.location.reload();
+  const url = new URL(window.location.href);
+  if (nextMode === 'edit') url.searchParams.set('adminView', 'edit');
+  else url.searchParams.delete('adminView');
+  window.location.assign(url.toString());
 }
 
 function renderAdminViewModeLabel() {
@@ -2772,7 +2781,7 @@ function renderSharedAuthHeader() {
     document.querySelectorAll('.sign-up-link').forEach((link) => {
       link.style.display = '';
     });
-    document.querySelectorAll('[data-auth-signout], [data-admin-signout], [data-admin-dashboard-link], [data-admin-mode-toggle], [data-admin-view-controls]').forEach((control) => control.remove());
+    document.querySelectorAll('[data-auth-signout], [data-admin-signout], [data-admin-dashboard-link], [data-admin-mode-toggle], [data-admin-view-toggle]').forEach((control) => control.remove());
     return;
   }
 
@@ -2801,7 +2810,7 @@ function renderSharedAuthHeader() {
       addAdminDashboardLinkIfMissing();
       addAdminModeButtonIfMissing();
     } else {
-      document.querySelectorAll('[data-admin-dashboard-link], [data-admin-mode-toggle], [data-admin-view-controls]').forEach((control) => control.remove());
+      document.querySelectorAll('[data-admin-dashboard-link], [data-admin-mode-toggle], [data-admin-view-toggle]').forEach((control) => control.remove());
     }
   }
 
@@ -7840,58 +7849,23 @@ function getInlineAdminResizeHandle() {
   return handle;
 }
 
-function getInlineAdminLockButton(image) {
-  if (!image || isInlineAdminBackgroundImage(image)) return null;
-  const key = inlineAdminKey(image);
-  const existing = document.querySelector(`.admin-image-lock-button[data-admin-lock-for="${key}"]`);
-  if (existing) {
-    image._adminLockButton = existing;
-    return existing;
-  }
-
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'admin-image-lock-button';
-  button.dataset.adminLockFor = key;
-  button.title = 'Lock or unlock this image';
-  button.setAttribute('aria-label', 'Lock or unlock selected image');
-  document.body.appendChild(button);
-  image._adminLockButton = button;
-
-  const toggle = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation?.();
-    toggleSelectedInlineAdminImageLock(image);
-  };
-
-  button.addEventListener('pointerdown', toggle);
-  button.addEventListener('click', toggle);
-  return button;
-}
-
 function updateInlineAdminLockButtons() {
   if (!document.body.classList.contains('admin-anywhere-on')) return;
 
-  document.querySelectorAll('img.admin-editable-image').forEach((image) => {
-    if (isInlineAdminBackgroundImage(image)) return;
-    const locked = !!image._adminImageState?.locked;
-    const selected = image === inlineAdminSelectedImage || image.classList.contains('admin-image-selected');
-    const button = image._adminLockButton || (locked || selected ? getInlineAdminLockButton(image) : null);
-    if (!button) return;
+  document.querySelectorAll('.admin-image-lock-button').forEach((button) => button.remove());
 
-    if (!locked && !selected) {
-      button.style.display = 'none';
-      return;
-    }
+  const button = document.getElementById('adminInlineLockImage');
+  if (!button) return;
 
-    const rect = image.getBoundingClientRect();
-    button.textContent = locked ? 'Unlock' : 'Lock here';
-    button.classList.toggle('is-locked', locked);
-    button.style.display = 'inline-flex';
-    button.style.left = `${rect.right + 8}px`;
-    button.style.top = `${Math.max(8, rect.top + rect.height / 2 - 15)}px`;
-  });
+  const image = inlineAdminSelectedImage || document.querySelector('.admin-image-selected');
+  const canLock = Boolean(image && !isInlineAdminBackgroundImage(image));
+  const locked = Boolean(canLock && image._adminImageState?.locked);
+  button.disabled = !canLock;
+  button.classList.toggle('disabled', !canLock);
+  button.classList.toggle('is-locked', locked);
+  button.textContent = locked ? 'Unlock' : 'Lock';
+  button.title = locked ? 'Unlock this image' : 'Lock this image';
+  button.setAttribute('aria-pressed', String(locked));
 }
 
 function updateInlineAdminResizeHandle() {
@@ -9669,6 +9643,7 @@ function installInlineAdminMode() {
         <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="size-down" id="adminInlineSizeDown" title="Smaller" onpointerdown="runInlineAdminToolbarAction('size-down'); return false;" onclick="runInlineAdminToolbarAction('size-down'); return false;">Size -</button>
         <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="size-up" id="adminInlineSizeUp" title="Bigger" onpointerdown="runInlineAdminToolbarAction('size-up'); return false;" onclick="runInlineAdminToolbarAction('size-up'); return false;">Size +</button>
         <button type="button" class="admin-tool-control" data-admin-image-control data-admin-toolbar-action="reset-image" id="adminInlineResetImage" title="Reset to the global default" onpointerdown="runInlineAdminToolbarAction('reset-image'); return false;" onclick="runInlineAdminToolbarAction('reset-image'); return false;">Reset</button>
+        <button type="button" class="admin-tool-control" data-admin-toolbar-action="lock-image" id="adminInlineLockImage" title="Lock or unlock this image" onpointerdown="runInlineAdminToolbarAction('lock-image'); return false;" onclick="runInlineAdminToolbarAction('lock-image'); return false;">Lock</button>
         <button type="button" class="admin-tool-control" data-admin-toolbar-action="publish-category" title="Save the edited characters and publish them live">Save Live</button>
       </div>
       <div class="admin-toolbar-group admin-toolbar-page">
@@ -9900,9 +9875,7 @@ function installInlineAdminMode() {
 
   try {
     window.addEventListener('scroll', updateInlineAdminResizeHandle, { passive: true });
-    window.addEventListener('scroll', updateInlineAdminLockButtons, { passive: true });
     window.addEventListener('resize', updateInlineAdminResizeHandle);
-    window.addEventListener('resize', updateInlineAdminLockButtons);
     updateInlineAdminToolbarState();
     console.log('[ADMIN] installInlineAdminMode completed');
   } catch (error) {

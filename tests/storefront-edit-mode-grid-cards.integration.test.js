@@ -22,9 +22,12 @@ Deno.test('Edit Mode opens the storefront toolbar visibly instead of collapsing 
   assert(!storefrontSource.includes('forceAdminToolbarHiddenForThisUpdate'), 'Edit Mode must not force the toolbar closed');
   assert(open.includes('prefs.collapsed = false'), 'switching to Edit Mode must expand the toolbar');
   assert(install.includes('openInlineAdminToolbarForEditMode()') && install.includes('applyInlineAdminToolbarPrefs()'), 'installing Edit Mode must open the toolbar immediately');
-  for (const text of ['Size -', 'Size +', 'Reset', 'Save Live', 'Hide', 'Open Admin Dashboard']) {
+  for (const text of ['Size -', 'Size +', 'Reset', 'Lock', 'Save Live', 'Hide', 'Open Admin Dashboard']) {
     assert(install.includes(text), `simplified Edit Mode toolbar must include ${text}`);
   }
+  assert(install.includes('data-admin-toolbar-action="lock-image"') && install.includes('id="adminInlineLockImage"'), 'Lock must live inside the Edit Mode toolbox');
+  assert(!storefrontSource.includes("button.className = 'admin-image-lock-button'"), 'Lock must not render as a separate floating button beside the image');
+  assert(styleSource.includes('.admin-anywhere-toolbar [data-admin-toolbar-action="lock-image"].is-locked'), 'the toolbox Lock button must show a locked state');
   assert(!install.includes('Change Image') && !install.includes('Rotate -') && !install.includes('Copy CSS') && !install.includes('Add Card'), 'Edit Mode toolbar must keep only the controls Louis needs');
   assert(install.includes('data-admin-toolbar-action="publish-category"') && !install.includes('data-admin-toolbar-action="publish-category" disabled'), 'toolbar Save Live must be available for product tweaks');
   assert(styleSource.includes('.admin-anywhere-toolbar.admin-toolbar-collapsed'), 'Hide must still be able to collapse the toolbar');

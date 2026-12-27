@@ -5753,34 +5753,14 @@ body .auth-card .password-field input {
 }
 
 .admin-editable-image.admin-image-locked {
-  pointer-events: none !important;
   outline: 2px solid rgba(97, 214, 139, 0.9) !important;
   outline-offset: 4px !important;
 }
 
-.admin-image-lock-button {
-  position: fixed !important;
-  z-index: 100001 !important;
-  min-height: 30px !important;
-  display: none;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 6px 9px !important;
-  border-radius: 7px !important;
-  border: 1px solid rgba(244,208,111,0.78) !important;
-  background: linear-gradient(180deg, #fff0a8, #d49a18) !important;
-  color: #050505 !important;
-  font-size: 11px !important;
-  font-weight: 900 !important;
-  line-height: 1 !important;
-  cursor: pointer !important;
-  pointer-events: auto !important;
-  box-shadow: 0 8px 16px rgba(0,0,0,0.45) !important;
-}
-
-.admin-image-lock-button.is-locked {
+.admin-anywhere-toolbar [data-admin-toolbar-action="lock-image"].is-locked {
   background: linear-gradient(180deg, #77ef9e, #188a43) !important;
   border-color: rgba(119,239,158,0.9) !important;
+  color: #04150a !important;
 }
 
 #adminImageResizeHandle {
@@ -6963,16 +6943,12 @@ button[aria-label="Add to cart"]::before {
   margin: 0;
 }
 
-.admin-view-controls {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  flex-wrap: nowrap;
-}
-
-.admin-view-controls .admin-header-link.active {
-  outline: 2px solid #f4d06f;
-  outline-offset: 1px;
+.admin-header-link[data-admin-view-toggle].active,
+.admin-header-link[data-admin-view-toggle].admin-mode-toggle-off {
+  color: #fff8dc !important;
+  background: linear-gradient(180deg, #3d2a08, #1a1204);
+  border-color: #f4d06f;
+  box-shadow: 0 0 0 2px rgba(244, 208, 111, 0.85), 0 0 18px rgba(244, 208, 111, 0.45);
 }
 
 .admin-view-mode-label {
